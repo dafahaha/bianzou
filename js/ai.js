@@ -136,10 +136,11 @@
 
   const SYN_BLOCK = [
     [/上午/, 'am'],
-    [/中午|午饭|午休|午间/, 'noon'],
-    [/下午|午后|傍晚/, 'pm'],
-    [/晚上|晚间|夜里|睡前|晚饭/, 'eve'],
-    [/早上|早晨|清早|一大早|早/, 'dawn'],
+    [/中午|午饭|午休|午间|饭前/, 'noon'],
+    [/下午|午后|傍晚|饭后/, 'pm'],
+    [/晚上|晚间|夜里|睡前|晚饭|下班/, 'eve'],
+    [/早上|早晨|清早|一大早|起床|早起|早/, 'dawn'],
+    [/上班/, 'am'],
     [/晚/, 'eve']
   ];
 
@@ -156,6 +157,16 @@
   function toNum(x) {
     if (/^\d+$/.test(x)) return Number(x);
     return CN_NUM[x] || 0;
+  }
+
+  /* 一天里的第几个钟点 → 落在哪一块 */
+  function clockBlock(h) {
+    if (h < 5) return 'eve';
+    if (h < 9) return 'dawn';
+    if (h < 12) return 'am';
+    if (h < 14) return 'noon';
+    if (h < 18) return 'pm';
+    return 'eve';
   }
 
   function parseQuick(raw) {
@@ -182,7 +193,7 @@
         rule = { kind: 'random', perWeek: Math.max(1, Math.min(7, n)) };
         s = s.replace(m[0], ' ');
       }
-      /* 3. 每天 / 每晚 / 每早 */
+      /* 3. 每天 / 每晚 / 每早（「天天」要防止吃进「今天天气」里的那两个字） */
       else if ((m = s.match(/每\s*晚|每天晚上/))) {
         rule = { kind: 'interval', interval: 1 };
         hintBlock = 'eve';
@@ -193,8 +204,30 @@
         hintBlock = 'dawn';
         s = s.replace(m[0], ' ');
       }
-      else if ((m = s.match(/每\s*天|每日|天天|day\s*by\s*day/i))) {
+      else if ((m = s.match(/每\s*天|每日|day\s*by\s*day/i))) {
         rule = { kind: 'interval', interval: 1 };
+        s = s.replace(m[0], ' ');
+      }
+      else if ((m = s.match(/天天/)) && !/[今明昨前后每]/.test(s.charAt(m.index - 1))) {
+        rule = { kind: 'interval', interval: 1 };
+        s = s.replace(m[0], ' ');
+      }
+      /* 3.5 每天以外的固定频率：隔天 / 每个月 / 双周 */
+      else if ((m = s.match(/隔\s*天|隔\s*日/))) {
+        rule = { kind: 'interval', interval: 2 };
+        s = s.replace(m[0], ' ');
+      }
+      else if ((m = s.match(/每\s*(?:个)?\s*月|每月/))) {
+        rule = { kind: 'interval', interval: 30 };
+        s = s.replace(m[0], ' ');
+      }
+      else if ((m = s.match(/每\s*(?:两|二)?\s*(?:个)?\s*(?:周|星期)(?![一二三四五六日天\d])/))) {
+        rule = { kind: 'interval', interval: /两|二/.test(m[0]) ? 14 : 7 };
+        s = s.replace(m[0], ' ');
+      }
+      /* 3.6 每周三这种：是习惯，不是「下周三」那一件 */
+      else if ((m = s.match(/每\s*(?:周|星期)([一二三四五六日天])/))) {
+        rule = { kind: 'cycle', cycleLen: 7, offsets: [WD[m[1]]] };
         s = s.replace(m[0], ' ');
       }
       /* 4. 隔 N 天 / 每 N 天 */
@@ -230,12 +263,29 @@
     if (wdM) { weekDay = WD[wdM[1]]; s = s.replace(wdM[0], ' '); }
 
     /* 日期词 */
-    for (const [re, off] of SYN_DATE) {
-      const m = s.match(re);
-      if (m) { dateOffset = off; s = s.replace(m[0], ' '); break; }
+    /* N 天后 / N 天之后：是「具体哪天」，别被下面的「N 天内」抢走 */
+    const laterM = s.match(/(\d+|[一两二三四五六七八九十]{1,2})\s*天\s*(?:以?后|之后)/);
+    if (laterM) {
+      const n = toNum(laterM[1]);
+      if (n >= 1 && n <= 365) { dateOffset = n; s = s.replace(laterM[0], ' '); }
+    }
+    if (dateOffset == null) {
+      for (const [re, off] of SYN_DATE) {
+        const m = s.match(re);
+        if (m) { dateOffset = off; s = s.replace(m[0], ' '); break; }
+      }
+    }
+
+    /* 钟点：7:40 / 7点 / 七点半 → 先记住几点，文字一律从标题里拿掉 */
+    let clockH = null;
+    const hm = s.match(/(\d{1,2})\s*[:：]\s*(\d{2})/) || s.match(/(\d{1,2}|[一二三四五六七八九十]{1,2})\s*点(半|\d{1,2}分?)?/);
+    if (hm) {
+      const h = /[:：]/.test(hm[0]) ? Number(hm[1]) : toNum(hm[1]);
+      if (h >= 0 && h <= 24) { clockH = h; s = s.replace(hm[0], ' '); }
     }
 
     /* 时间块 */
+    const preBlockS = s;          /* 剥块之前的样子：万一剥完没标题，用它兜回来 */
     for (const [re, id] of SYN_BLOCK) {
       if (re.test(s)) {
         block = id;
@@ -244,22 +294,33 @@
       }
     }
     if (!block && hintBlock) block = hintBlock;
+    if (!block && clockH != null) block = clockBlock(clockH);
 
-    /* 预估用时：2h / 1.5小时 / 3格（一格 = 半小时） */
+    /* 预估用时：2h / 1.5小时 / 3格（一格 = 半小时）/ 40分钟 / 半小时 / 一刻钟 */
     let est = null;
-    const estM = s.match(/(\d+(?:\.\d+)?)\s*(?:个)?\s*(小时|h|H|格|块)/);
+    let estM = s.match(/(\d+(?:\.\d+)?)\s*(?:个)?\s*(小时|钟头|分钟|分|h|H|格|块)/);
     if (estM) {
       const v = Number(estM[1]);
-      if (v > 0) {
-        const mins = /格|块/.test(estM[2]) ? Math.round(v * 30) : Math.round(v * 60);
-        if (mins >= 15 && mins <= 600) { est = mins; s = s.replace(estM[0], ' '); }
-      }
+      const u = estM[2];
+      const mins = /格|块/.test(u) ? Math.round(v * 30)
+        : /分钟|分/.test(u) ? Math.round(v)
+          : Math.round(v * 60);
+      if (mins >= 1 && mins <= 720) { est = mins; s = s.replace(estM[0], ' '); }
+    } else if ((estM = s.match(/(半|一|两|二|三)\s*(?:个)?\s*(小时|钟头)/))) {
+      const mins = Math.round((estM[1] === '半' ? 0.5 : toNum(estM[1])) * 60);
+      if (mins > 0) { est = mins; s = s.replace(estM[0], ' '); }
+    } else if ((estM = s.match(/半小时|半个钟头|一刻钟/))) {
+      est = /一刻/.test(estM[0]) ? 15 : 30;
+      s = s.replace(estM[0], ' ');
     }
 
-    /* 紧急窗口：三天内 / 5天内 / 一周内 / 半个月内（没定日子的事，自己挑最空的一天） */
+    /* 钟点已经在上头处理，这里只剩预估用时的收尾 */
+
+    /* 紧急窗口：三天内 / 5天内 / 一周内 / 半个月内（没定日子的事，自己挑最空的一天）
+       「内」不能省，否则「三天后」这类已定日子的也会被抢过来 */
     let floatDays = null;
-    const winM = s.match(/([0-9一两二三四五六七八九十]{1,2})\s*天\s*内?/);
-    const winW = s.match(/(半|一|两|二|1|2)\s*(?:个)?\s*(周|星期|月)\s*内?/);
+    const winM = s.match(/([0-9一两二三四五六七八九十]{1,2})\s*天\s*(?:之)?内/);
+    const winW = s.match(/(半|一|两|二|1|2)\s*(?:个)?\s*(周|星期|月)\s*(?:之)?内/);
     if (winM) {
       const n = toNum(winM[1]);
       if (n >= 1 && n <= 60) { floatDays = n; s = s.replace(winM[0], ' '); }
@@ -269,11 +330,16 @@
       s = s.replace(winW[0], ' ');
     }
 
-    /* 剩下的就是标题 */
-    const title = s
+    /* 剩下的就是标题；如果剥完一个不剩，说明这句话本身就是「块词」（比如「7:40 起床」），
+       那就把块词还回标题，不能因为「认出了什么时候」就把事情弄丢 */
+    const clean = t => t
       .replace(/\s+/g, ' ')
       .replace(/^[，,、。.\-—：:\s]+|[，,、。.\-—：:\s]+$/g, '')
       .trim();
+    let title = clean(s);
+    if (!title && /起床|早起|上班|下班|饭前|饭后|睡前|午饭|晚饭|早饭|夜班/.test(preBlockS)) {
+      title = clean(preBlockS);
+    }
 
     if (!title) return null;
     return { title, block, dateOffset, weekDay, rule, est, floatDays, raw: String(raw).trim() };

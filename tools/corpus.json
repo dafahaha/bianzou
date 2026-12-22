@@ -7513,10 +7513,11 @@
         "duration",
         "short"
       ],
+      "note": "纯时长、无任务名：不该建出空标题任务（parseQuick 返 null）；时长单位的断言已移到 tools/test.mjs 的 q10-q16「有任务名」用例",
       "expect": {
         "block": null,
         "hasRhythm": null,
-        "est": 2,
+        "est": null,
         "isChat": null
       }
     },

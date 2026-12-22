@@ -1,6 +1,6 @@
 /* 变奏 · Service Worker
    App Shell 预缓存，离线可用；/api 一律走网络 */
-const V = 'bianzou-v16-2';
+const V = 'bianzou-v16-3';
 const SHELL = [
   './',
   './index.html',

@@ -2364,11 +2364,19 @@
       if (p.dateOffset != null) return ['今天', '明天', '后天', '大后天'][p.dateOffset] || '某天';
       return '进便签堆';
     }
-    if (r.kind === 'interval') return r.interval === 1 ? '每天' : `每 ${r.interval} 天`;
+    if (r.kind === 'interval') {
+      if (r.interval === 1) return '每天';
+      if (r.interval === 2) return '隔天';
+      if (r.interval === 7) return '每周';
+      if (r.interval === 14) return '每两周';
+      if (r.interval === 30) return '每月';
+      return `每 ${r.interval} 天`;
+    }
     if (r.kind === 'sequence') return '变奏 ' + r.seq.join('·');
     if (r.kind === 'cycle') {
       if (r.cycleLen === 7 && r.offsets.join() === '0,1,2,3,4') return '工作日';
       if (r.cycleLen === 7 && r.offsets.join() === '5,6') return '周末';
+      if (r.cycleLen === 7 && r.offsets.length === 1) return '每周' + ['日', '一', '二', '三', '四', '五', '六'][r.offsets[0]];
       return `${r.cycleLen} 天轮 ${r.offsets.length} 次`;
     }
     if (r.kind === 'random') return `每周 ${r.perWeek} 次 · ${r.method === 'almanac' ? '择时' : '骰子'}`;

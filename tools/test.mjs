@@ -99,6 +99,36 @@ const q9 = AI.parseQuick('每周三次 跑步');
 eq('q9.title', q9.title, '跑步');
 eq('q9.rule.perWeek', q9.rule.perWeek, 3);
 
+/* 9b. 中文时长单位（真实语料 corpus-test 暴露的缺陷） */
+eq('q10 分钟', AI.parseQuick('喝水 2分钟').est, 2);
+eq('q11 分钟', AI.parseQuick('拉伸 20 分钟').est, 20);
+eq('q12 半小时', AI.parseQuick('洗澡 半小时').est, 30);
+eq('q13 一刻钟', AI.parseQuick('冥想 一刻钟').est, 15);
+eq('q14 两小时', AI.parseQuick('写周报 两小时').est, 120);
+eq('q15 分数小时', AI.parseQuick('跑步 1.5小时').est, 90);
+eq('q16 分钟不过标题', AI.parseQuick('喝水 5分钟').title, '喝水');
+
+/* 9c. 频率节奏：隔天 / 每月 / 每周三 / 天天（不能被「今天天气」骗） */
+eq('q17 隔天', AI.parseQuick('隔天 浇花').rule, { kind: 'interval', interval: 2 });
+eq('q18 每月', AI.parseQuick('每月 交房租').rule, { kind: 'interval', interval: 30 });
+eq('q19 每周三', AI.parseQuick('每周三 开会').rule, { kind: 'cycle', cycleLen: 7, offsets: [3] });
+eq('q20 每两周', AI.parseQuick('每两周 换床单').rule, { kind: 'interval', interval: 14 });
+eq('q21 天天', AI.parseQuick('天天 喝水').rule, { kind: 'interval', interval: 1 });
+eq('q22 今天天气不是节奏', AI.parseQuick('今天天气真好').rule, null);
+
+/* 9d. 时刻与生活节点落块 */
+eq('q23 钟点 7:40', AI.parseQuick('7:40 起床洗漱').block, 'dawn');
+eq('q24 钟点 15点', AI.parseQuick('15点 开会').block, 'pm');
+eq('q25 起床', AI.parseQuick('起床 喝水').block, 'dawn');
+eq('q26 上班前', AI.parseQuick('上班前 看邮件').block, 'am');
+eq('q27 睡前', AI.parseQuick('睡前 复盘').block, 'eve');
+
+/* 9e. 「三天后」是具体日期，不是「三天内」的浮动窗口 */
+const q28 = AI.parseQuick('三天后 交材料');
+eq('q28.dateOffset', q28.dateOffset, 3);
+eq('q28.floatDays', q28.floatDays, null);
+eq('q29 三天内仍是窗口', AI.parseQuick('三天内 交材料').floatDays, 3);
+
 /* ── 规则层：改名 / 换块 / 跳过 / 暂停 一次改全部 ── */
 const { Store } = ctx;
 const today = D.today();
