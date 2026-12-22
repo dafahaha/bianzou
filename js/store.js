@@ -536,7 +536,7 @@
     const days = [];
     let cur = from, guard = 0;
     while (cur <= to && guard++ < 400) {
-      const list = entriesOn(cur);
+      const list = entriesOn(cur).filter(e => !e.dropped);   /* 放下的不算进这一天 */
       const done = list.filter(e => e.done);
       days.push({
         date: cur,
@@ -556,7 +556,7 @@
     const byBlock = {};
     BLOCKS.forEach(b => { byBlock[b.id] = { total: 0, done: 0 }; });
     state.entries.forEach(e => {
-      if (!e.date || e.date < from || e.date > to) return;
+      if (!e.date || e.date < from || e.date > to || e.dropped) return;
       const k = e.block || 'am';
       byBlock[k] = byBlock[k] || { total: 0, done: 0 };
       byBlock[k].total++;

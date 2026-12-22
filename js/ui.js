@@ -1681,16 +1681,17 @@
     const big = window.Ink ? Ink.seal(d, fill, { size: 116, theme }) : '';
     const pct = Math.round(fill * 100);
     const st2 = st.dropped ? ` · 放下 ${st.dropped}` : '';
+    const canOut = st.total > 0 && st.done > 0;   /* 一件没做完时，这张纸先别导出 */
     panel('今日之印', `
       ${big ? `<div class="seal-big">${big}</div>` : '<div class="hint">这台设备画不出印章</div>'}
       <div class="seal-line">${c.m} 月 ${c.d} 日 · 周${c.w}</div>
       <div class="seal-stat">${st.total ? `今天做完 <b>${st.done}</b> / ${st.total} 件${st2} · 印泥落 ${pct}%` : '今天还没有事落进来'}</div>
-      <div class="seal-acts"${st.total ? '' : ' hidden'}>
+      <div class="seal-acts"${canOut ? '' : ' hidden'}>
         <button data-s="save" class="seal-primary">存成一张图</button>
         <button data-s="share">发出去</button>
       </div>
       <div class="hint" style="text-align:center;margin:14px 0 4px">
-        ${st.total ? '同一枚印永远属于同一个日子。日子过去，就不再重复。' : '记一件，这一天就有印了。'}
+        ${canOut ? '同一枚印永远属于同一个日子。日子过去，就不再重复。' : (st.total ? '今天还没做完一件 —— 印泥落下来，这枚印才值得存。' : '记一件，这一天就有印了。')}
       </div>
     `, body => {
       const file = '变奏-印-' + d + '.png';
@@ -1714,13 +1715,15 @@
   /* ── 一天的流水：把今天画成一条线 ── */
   function openDayline(date) {
     const d = date || view.date;
-    const list = Store.entriesOn(d).slice().sort((a, b) => {
+    const all = Store.entriesOn(d).slice().sort((a, b) => {
       const ba = Store.BLOCKS.findIndex(x => x.id === a.block);
       const bb = Store.BLOCKS.findIndex(x => x.id === b.block);
       if (ba !== bb) return ba - bb;
       return (a.order || 0) - (b.order || 0);
     });
-    if (!list.length) { toast('这一天还没落事'); return; }
+    if (!all.length) { toast('这一天还没落事'); return; }
+    const dropped = all.filter(e => e.dropped).length;
+    const list = all.filter(e => !e.dropped);   /* 放下的不进这条线 */
     const theme = document.documentElement.dataset.theme;
     /* 每条的横坐标就是「一天里的几点」：做完的取真实完成时刻，没做的取所在块的位置 */
     const items = list.map(e => {
@@ -1747,6 +1750,7 @@
       <div class="dayline-legend">
         <span><i class="dl-on"></i>做完 ${done}</span>
         <span><i class="dl-off"></i>没动 ${list.length - done}</span>
+        ${dropped ? `<span><i class="dl-off"></i>放下 ${dropped}</span>` : ''}
       </div>
       <div class="dayline-list">
         ${list.map(e => `<div class="dl-row ${e.done ? 'on' : ''}"><span>${esc(Store.blockOf(e.block).name)}</span><b>${esc(e.title)}</b></div>`).join('')}
@@ -2234,6 +2238,7 @@
         if (k === 'syncOn' && window.Sync) {
           Store.state.settings.syncOn ? Sync.restart() : Sync.stop();
         }
+        if ((k === 'notify' || k === 'sound') && window.Notify && Notify.sync) Notify.sync();
         renderMore();
         return;
       }

@@ -129,6 +129,22 @@ eq('q28.dateOffset', q28.dateOffset, 3);
 eq('q28.floatDays', q28.floatDays, null);
 eq('q29 三天内仍是窗口', AI.parseQuick('三天内 交材料').floatDays, 3);
 
+/* 9f. 钱不是时长（第二轮审计 N1：价格 15 块 曾被当成 7.5 小时） */
+eq('q30 块钱不是时长', AI.parseQuick('交水费 15 块').est, null);
+eq('q31 钱不进预估也不丢事', AI.parseQuick('晚饭 20 块').title, '晚饭 20 块');
+eq('q32 格仍是半小时', AI.parseQuick('整理房间 三天内 3格').est, 90);
+
+/* 9g. 今早/今晚/明早/明晚（第二轮审计 N5） */
+const q33 = AI.parseQuick('今晚 交周报');
+eq('q33 今晚 dateOffset', q33.dateOffset, 0);
+eq('q33 今晚 block', q33.block, 'eve');
+const q34 = AI.parseQuick('明早 跑步');
+eq('q34 明早 dateOffset', q34.dateOffset, 1);
+eq('q34 明早 block', q34.block, 'dawn');
+const q35 = AI.parseQuick('明天下午 开会');
+eq('q35 明天下午 block', q35.block, 'pm');
+eq('q35 明天下午 title', q35.title, '开会');
+
 /* ── 规则层：改名 / 换块 / 跳过 / 暂停 一次改全部 ── */
 const { Store } = ctx;
 const today = D.today();

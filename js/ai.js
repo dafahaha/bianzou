@@ -262,7 +262,32 @@
     const wdM = s.match(/(?:下)?(?:周|星期)([一二三四五六日天])/);
     if (wdM) { weekDay = WD[wdM[1]]; s = s.replace(wdM[0], ' '); }
 
+    let clockH = null;
+
     /* 日期词 */
+    /* 今早 / 今晚 / 明早 / 明晚 / 明天下午：一句话里同时给了「哪天」和「哪一段」 */
+    const dayTimeM = s.match(/(今|明)(?:天)?\s*(早上|早晨|清早|上午|中午|下午|傍晚|晚上|晚|夜|早)/);
+    if (dayTimeM) {
+      dateOffset = dayTimeM[1] === '今' ? 0 : 1;
+      const tp = dayTimeM[2];
+      hintBlock = /早|晨/.test(tp) ? 'dawn'
+        : /上午/.test(tp) ? 'am'
+          : /中午/.test(tp) ? 'noon'
+            : /下午|傍晚/.test(tp) ? 'pm' : 'eve';
+      s = s.replace(dayTimeM[0], ' ');
+    }
+
+    /* N 小时后：今天之内往后推几个小时 */
+    const hourLater = s.match(/(\d{1,2}|[一两二三四五六七八九十]{1,2})\s*(?:个)?\s*小时\s*(?:以?后|之后)/);
+    if (hourLater && !dayTimeM) {
+      const n = toNum(hourLater[1]);
+      if (n >= 1 && n <= 12) {
+        dateOffset = 0;
+        clockH = (new Date().getHours() + n) % 24;
+        s = s.replace(hourLater[0], ' ');
+      }
+    }
+
     /* N 天后 / N 天之后：是「具体哪天」，别被下面的「N 天内」抢走 */
     const laterM = s.match(/(\d+|[一两二三四五六七八九十]{1,2})\s*天\s*(?:以?后|之后)/);
     if (laterM) {
@@ -277,7 +302,6 @@
     }
 
     /* 钟点：7:40 / 7点 / 七点半 → 先记住几点，文字一律从标题里拿掉 */
-    let clockH = null;
     const hm = s.match(/(\d{1,2})\s*[:：]\s*(\d{2})/) || s.match(/(\d{1,2}|[一二三四五六七八九十]{1,2})\s*点(半|\d{1,2}分?)?/);
     if (hm) {
       const h = /[:：]/.test(hm[0]) ? Number(hm[1]) : toNum(hm[1]);
@@ -296,13 +320,14 @@
     if (!block && hintBlock) block = hintBlock;
     if (!block && clockH != null) block = clockBlock(clockH);
 
-    /* 预估用时：2h / 1.5小时 / 3格（一格 = 半小时）/ 40分钟 / 半小时 / 一刻钟 */
+    /* 预估用时：2h / 1.5小时 / 40分钟 / 半小时 / 一刻钟 / 3格（一格 = 半小时）
+       注意别把「价格 15 块」这类钱数认成时长 */
     let est = null;
-    let estM = s.match(/(\d+(?:\.\d+)?)\s*(?:个)?\s*(小时|钟头|分钟|分|h|H|格|块)/);
+    let estM = s.match(/(\d+(?:\.\d+)?)\s*(?:个)?\s*(小时|钟头|分钟|分|h|H|格)/);
     if (estM) {
       const v = Number(estM[1]);
       const u = estM[2];
-      const mins = /格|块/.test(u) ? Math.round(v * 30)
+      const mins = /格/.test(u) ? Math.round(v * 30)
         : /分钟|分/.test(u) ? Math.round(v)
           : Math.round(v * 60);
       if (mins >= 1 && mins <= 720) { est = mins; s = s.replace(estM[0], ' '); }
@@ -338,6 +363,10 @@
       .trim();
     let title = clean(s);
     if (!title && /起床|早起|上班|下班|饭前|饭后|睡前|午饭|晚饭|早饭|夜班/.test(preBlockS)) {
+      title = clean(preBlockS);
+    }
+    /* 「晚饭 20 块」：钱别变成标题，也别把「晚饭」弄丢 */
+    if (/^\d+(?:\.\d+)?\s*(?:块|元|块钱)$/.test(title) && preBlockS.trim()) {
       title = clean(preBlockS);
     }
 

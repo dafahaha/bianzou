@@ -156,7 +156,8 @@
   /* 开关改了就地重启，不用杀进程重进 */
   function sync() {
     try {
-      const want = Store.modOn('notify') || Store.modOn('sound');
+      const st = (Store.state && Store.state.settings) || {};
+      const want = !!(st.notify || st.sound);
       if (want) start(); else stop();
       return want;
     } catch (e) { return false; }
