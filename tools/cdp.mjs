@@ -12,12 +12,15 @@ const args = process.argv.slice(2);
 const url = args[0];
 if (!url) { console.error('用法: node tools/cdp.mjs <url> --eval "expr" [--wait ms] [--click sel]'); process.exit(2); }
 
-const opt = { eval: '', wait: 1500, click: '', port: 9333, width: 412, height: 920 };
+const opt = { eval: '', wait: 1500, click: '', port: 9333, width: 412, height: 920, shot: '', after: 0, dpr: 2 };
 for (let i = 1; i < args.length; i++) {
   const a = args[i];
   if (a === '--eval') opt.eval = args[++i];
   else if (a === '--wait') opt.wait = Number(args[++i]);
+  else if (a === '--after') opt.after = Number(args[++i]);
   else if (a === '--click') opt.click = args[++i];
+  else if (a === '--shot') opt.shot = args[++i];
+  else if (a === '--dpr') opt.dpr = Number(args[++i]);
   else if (a === '--port') opt.port = Number(args[++i]);
 }
 
@@ -79,6 +82,9 @@ async function evaluate(expr) {
 try {
   await send('Page.enable');
   await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: opt.width, height: opt.height, deviceScaleFactor: opt.dpr, mobile: true
+  });
   await sleep(opt.wait);
 
   if (opt.click) {
@@ -90,6 +96,13 @@ try {
   if (opt.eval) {
     const r = await evaluate(opt.eval);
     console.log(r.error ? 'ERROR: ' + r.error : (typeof r.value === 'string' ? r.value : JSON.stringify(r.value)));
+  }
+  if (opt.after) await sleep(opt.after);
+  if (opt.shot) {
+    const { writeFileSync } = await import('node:fs');
+    const r = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    writeFileSync(opt.shot, Buffer.from(r.data, 'base64'));
+    console.log('shot -> ' + opt.shot);
   }
   bye(0);
 } catch (e) {

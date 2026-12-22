@@ -37,6 +37,19 @@
     /* 提醒定时器（页面活着的时候准点响） */
     if (Store.state.settings.notify || Store.state.settings.sound) Notify.start();
 
+    /* 存盘出过事就说一句人话：坏数据的原始内容已经另存，写满要早点导出 */
+    const se = Store.lastError();
+    if (se === 'corrupt') {
+      setTimeout(() => UI.toast('上次的记录没读出来 · 原文已另存，可先导出备份'), 1600);
+    } else if (se === 'quota') {
+      setTimeout(() => UI.toast('存储满了 · 这次没存上，先去导出备份'), 1200);
+    }
+    setInterval(() => {
+      const e = Store.lastError();
+      if (e === 'quota') UI.toast('存储满了 · 这次没存上，先去导出备份', '导出', () => UI.openExport());
+      else if (e === 'corrupt') UI.toast('刚才那份数据读不出来 · 已留备份');
+    }, 5000);
+
     /* 每次回到前台：补生成 + 补提醒 + 跟对方对一次 */
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
@@ -95,10 +108,9 @@
       if (window.Sync) Sync.once();
     });
 
-    /* 首次进入给个引导 */
+    /* 首次进入：不弹泡，第一屏就写着怎么用（空状态里的四条示例） */
     if (!localStorage.getItem('bianzou.seen')) {
       localStorage.setItem('bianzou.seen', '1');
-      setTimeout(() => UI.toast('在下面写一句，不急，先扔着'), 700);
     }
   }
 

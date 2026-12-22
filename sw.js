@@ -1,6 +1,6 @@
 /* 变奏 · Service Worker
    App Shell 预缓存，离线可用；/api 一律走网络 */
-const V = 'bianzou-v16';
+const V = 'bianzou-v16-2';
 const SHELL = [
   './',
   './index.html',
@@ -12,13 +12,16 @@ const SHELL = [
   './js/notify.js',
   './js/sound.js',
   './js/ink.js',
+  './js/paper.js',
   './js/ai.js',
   './js/ui.js',
   './js/focus.js',
   './js/sync.js',
   './js/app.js',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/apple-touch-icon.png',
+  './icons/favicon-64.png'
 ];
 
 self.addEventListener('install', e => {

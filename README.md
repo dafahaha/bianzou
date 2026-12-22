@@ -4,6 +4,30 @@
 
 不是日程管理器，是便签：想到就扔一句，它自己排进今天；会重复的事交给节奏库；拿不定主意的事交给骰子和时辰。
 
+**已经在网上：<https://dafahaha.github.io/bianzou/>**（手机加到主屏即可离线用，断网照开）
+
+---
+
+## 这一版（v16）新加的五件事
+
+前十五版把「记事」做顺了，这一版补的是**记完之后**：怎么开始、怎么收尾、怎么留下痕迹。
+
+| 是什么 | 在哪 | 解决什么 |
+| --- | --- | --- |
+| **入静** | 表里每条右边「静」，或点开一条 →「入静 · 只做这一件」 | 清单最大的毛病是「看着就不想动」。全屏只剩这一行字，没有倒计时、没有进度、没有失败，只有一枚 10 秒一呼吸的点（吸 4 呼 6）。做完落一枚印，中途出去也照实记下待了几分钟，不惩罚 |
+| **今日之印** | 顶栏那枚小印，或「设置 → 今日之印」 | 一天过完没有任何痕迹感。这里按当天完成度盖一枚日期印，同一枚印永远属于同一个日子，可以存成图发出去 |
+| **收摊** | 20 点后自动问一次，或「设置 → 收摊」 | 到晚上对着一堆没做完的愧疚感。逐条给一个去处：挪到明天 / 先留着 / 放掉这次，放掉的会留痕但不催你。一次只问一件，不问第二遍 |
+| **一天的流水** | 「设置 → 一天的流水」 | 想知道今天到底怎么过的。把当天每一条按真实完成时刻画成一条墨线，做完的实心、没动的空心，可存图 |
+| **环境声** | 「设置 → 环境声」，或入静页右上三点 | 专注时不想开别的 App。雨 / 炉火 / 风过竹林 / 夜 / 古琴，**全部实时合成，零音频素材**，断网也有，不占流量。另有五个提示音色（木鱼 / 玻璃杯 / 小钟 / 毛笔 / 静音） |
+
+配套的三个 AI 单点（配了 key 才有，没配就走本地兜底且会告诉你）：
+
+- **拆步**：卡住时点「让它替我拆」，把一条大任务拆成 3–4 个坐下就能动的动作
+- **复盘**：每周小报里「让它替我说一句实话」，80 字内点出一个具体模式 + 一个具体改法
+- **嗅探**：一句话分不清是任务还是习惯时，兜底判块、判时长
+
+全部能力都能在「设置 → 能力」里单独关掉，三档阵型：**全套 / 日常 / 只记事**。关掉的东西不会消失，只是不出现。
+
 ---
 
 ## 现在能做什么
@@ -265,10 +289,11 @@ docker run -d -p 8080:8080 -e DEEPSEEK_KEY=sk-xxx -v bianzou-data:/app/data bian
 
 ### 手机装成 App（重要）
 
-浏览器的安全策略要求 **HTTPS** 才允许 Service Worker，也就是「装到主屏 + 离线可用 + 稳定通知」都依赖它。局域网 http 地址打开能正常用，但不能真正离线和安装。两个办法：
+浏览器的安全策略要求 **HTTPS** 才允许 Service Worker，也就是「装到主屏 + 离线可用 + 稳定通知」都依赖它。
 
-- **推荐**：把这个文件夹整个拖到 [Netlify Drop](https://app.netlify.com/drop)，几秒拿到一个 https 地址，手机 Chrome 打开 → 菜单 → 添加到主屏幕。
-- 或在 Android Chrome 里打开 `chrome://flags/#unsafely-treat-insecure-origin-as-secure`，把 `http://192.168.2.6:5173` 加进去设为 Enabled（每台设备要设一次，重置浏览器会丢）。
+**最省事的办法：直接用已经上线的那个地址** —— <https://dafahaha.github.io/bianzou/>，手机 Chrome 打开 → 菜单 → 添加到主屏幕。它已经是 HTTPS，装完断网也能开（App Shell 预缓存）。
+
+想在局域网的 http 地址上也拿到离线能力，只能走 `chrome://flags/#unsafely-treat-insecure-origin-as-secure`（每台设备要设一次，重置浏览器会丢）。
 
 ---
 
@@ -325,10 +350,14 @@ index.html              结构
 app.css                 视觉（米白纸 / 墨黑 / 一点朱砂红）
 js/almanac.js           择时内核：干支、节气、建除、黄黑道
 js/rhythm.js            节奏数学：周期 + 偏移，命中 O(1)
-js/store.js             数据层：localStorage，条目与节奏定义
+js/store.js             数据层：localStorage，条目与节奏定义，20 项能力开关
 js/notify.js            提醒：WebAudio 合成提示音、通知、免打扰
-js/ai.js                整理：L1 规则引擎 + L2 模型调用
+js/sound.js             环境声引擎：5 个场景 + 5 个提示音色，纯合成零素材
+js/ink.js               生成式美术：印章 / 纹样 / 墨滴 / 墨线 / 一天的流水
+js/paper.js             纸：canvas 现算无缝可平铺的纸纹（纤维 + 厚薄云气）
+js/ai.js                整理：L1 规则引擎 + L2 模型调用 + 拆步/复盘/嗅探
 js/ui.js                界面与交互
+js/focus.js             入静：全屏只做这一件
 js/sync.js              同步：整份文档比时间戳
 js/app.js               启动
 sw.js                   Service Worker（离线；版本号在文件开头，改资源要递增）
@@ -336,17 +365,47 @@ server.mjs              本地服务 + AI 代理 + /api/sync 同步端点 + /api
 Dockerfile              放到云主机 / NAS 上跑（key 走环境变量）
 data/sync.json          同步存档（开了同步才会生成）
 tools/test.mjs          逻辑自检（114 项）
-tools/uitest.html       界面端到端自检（55 项，用浏览器打开）
-tools/shot.html         截图用的演示数据页
+tools/uitest.html       界面端到端自检（80 项，用浏览器打开）
+tools/soundtest.html    声音引擎自检（18 项，用浏览器打开）
+tools/shot.html         截图用的演示数据页（?k=now|focus|seal|dayline|shutdown|…）
+tools/cdp.mjs           真浏览器驱动：真点一下、读页面状态、截图（不用装 puppeteer）
+tools/deploy-pages.mjs  一键推到 GitHub Pages（走 Git Data API，不需要 git push）
 tools/make-icons.mjs    生成 PWA 图标
+docs/research-v16.md    竞品与缺口调研（12 个已盈利产品逐个拆）
+docs/art-v16.md         视觉规范：色值、字阶、印章语义、纸纹参数
 ```
 
 ## 自检
 
 ```bash
-node tools/test.mjs                                   # 逻辑：114 项
+node tools/test.mjs                                   # 逻辑：114 项 → 0 failed
 # 界面：先 node server.mjs，再打开 http://localhost:5173/tools/uitest.html
 ```
+
+命令行也能跑（不用人盯）：
+
+```bash
+# 界面 80 项：headless 跑完抓输出
+& "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --disable-gpu `
+  --virtual-time-budget=14000 --dump-dom "http://localhost:5173/tools/uitest.html"
+
+# 声音 18 项：CDP 真点一下（--dump-dom 点不了按钮）
+node tools/cdp.mjs "http://localhost:5173/tools/soundtest.html" --click "#runBtn" --wait 1800 `
+  --eval "document.querySelector('#out').textContent"
+
+# 随手看一眼某个界面（截真图）
+node tools/cdp.mjs "http://localhost:5173/" --wait 2600 --shot "screenshots\home.png"
+```
+
+## 上线
+
+```bash
+node tools/deploy-pages.mjs          # 推到 https://dafahaha.github.io/bianzou/
+node tools/deploy-pages.mjs --dry    # 只看会传哪些文件
+```
+
+走 GitHub 的 Git Data API（blob → tree → commit → ref），不需要 `git push`。首次会自动开 Pages。
+注意：Pages 是纯静态，`/api/ai` 与 `/api/sync` 不存在，AI 与同步会自动降级（本地规则兜底 / 提示连不上），其余全部功能断网可用。
 
 逻辑覆盖：撤销（删了能捡回、只能用一次）、常用模板（点一下落进今天指定块）、拆步（勾完一步露下一步）、搜索（拆的步也算）、三种导出（Markdown / CSV 表头列数一致 / ICS 带 VALARM）、高效时段、变奏序列日期、命中判断、固定间隔、周几对齐、三个干支锚点、月建、五块择时评分、一句话语法解析、规则层（改名/换块/跳过不复活/暂停/整条删）、预估/实际用时、紧急窗口解析、择日负载、统计汇总、块容量、只保三件、摊开、计时、状态、预估校准、能力开关（依赖连带与三档阵型）、启动延迟、链条漏做、折算后的块负载。
 

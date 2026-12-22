@@ -254,7 +254,7 @@ f.onload = async () => {
     U.goDate(today); await sleep(20);
     const sb = q('#sealBtn');
     ok('顶栏有今日之印', !!sb && !sb.hidden, !!sb);
-    ok('印是真的画出来了', !!sb && !!sb.querySelector('svg'), !!sb && sb.innerHTML.slice(0, 20));
+    ok('印是真的画出来了', !!sb && !!sb.querySelector('i') && /\d/.test(sb.textContent), !!sb && sb.innerHTML.slice(0, 20));
     U.openSeal(today); await sleep(30);
     ok('印面板有完成度', /做完/.test(q('#confirmBody').textContent), q('#confirmBody') && q('#confirmBody').textContent.slice(0, 30));
     U.closeSheets();

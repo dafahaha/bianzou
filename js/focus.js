@@ -65,9 +65,9 @@
       '<div class="focus-body">',
       '  <div class="focus-title" id="fxTitle"></div>',
       '  <div class="focus-sub" id="fxSub"></div>',
+      '  <div class="focus-breath" id="fxBreath" aria-hidden="true"><i></i><b></b></div>',
+      '  <div class="focus-elapsed" id="fxElapsed"></div>',
       '</div>',
-      '<div class="focus-breath" id="fxBreath" aria-hidden="true"><i></i><b></b></div>',
-      '<div class="focus-elapsed" id="fxElapsed"></div>',
       '<div class="focus-acts">',
       '  <button class="fx-done" data-fx="done">做完了</button>',
       '  <button class="fx-out" data-fx="out">先出去</button>',
@@ -90,12 +90,14 @@
       if (s) { pickScene(s.dataset.fxscene); return; }
     });
 
-    /* 纸：能画就画真纸纹，画不出来也不影响用 */
+    /* 纸：优先用 Paper 烘的真纸纹，退回去用 Ink 的平铺图 */
     try {
       const p = root.querySelector('.focus-paper');
-      if (p && global.Ink && Ink.paper) {
-        const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-        p.style.backgroundImage = 'url("' + Ink.paper(dark ? 'dark' : 'light') + '")';
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      const th = dark ? 'dark' : 'light';
+      if (p) {
+        const u = (global.Paper && Paper.url(th)) || (global.Ink && Ink.paper ? Ink.paper(th) : '');
+        if (u) p.style.backgroundImage = 'url("' + u + '")';
       }
     } catch (e) {}
 
@@ -153,7 +155,13 @@
 
     const step = Store.firstOpenStep ? Store.firstOpenStep(e) : null;
     const est = e.est && Store.modOn('time') ? '估 ' + fmt(e.est) : '';
-    const sub = [step ? '第一步：' + step : '', est].filter(Boolean).join(' · ');
+    /* 这一行要能回答「我现在该做什么、大概要多久」，
+       什么都没有时也要给一个能立刻动手的最低承诺 */
+    const sub = [
+      step ? '第一步：' + step : '',
+      est,
+      !step && !est ? (e.note ? String(e.note).slice(0, 40) : '先做五分钟，做不下去就出去') : ''
+    ].filter(Boolean).join(' · ');
     root.querySelector('#fxSub').textContent = sub;
 
     root.querySelector('#fxElapsed').textContent = '刚刚开始';
@@ -181,6 +189,11 @@
 
     /* 常亮 */
     lockWake().then(w => { if (w && cur) cur.wake = w; });
+    setTimeout(() => {
+      if (!cur || cur.wake) return;
+      const el = root.querySelector('#fxElapsed');
+      if (el && el.textContent === '刚刚开始') el.textContent = '刚刚开始 · 这台设备不让屏幕常亮';
+    }, 6000);
 
     tickTimer = setInterval(() => {
       if (!cur) return;
@@ -194,9 +207,12 @@
 
   function fmt(m) {
     if (!m) return '';
+    m = Math.round(m);
     if (m < 60) return m + ' 分';
-    const h = m / 60;
-    return (h % 1 ? h.toFixed(1) : h) + ' 时';
+    const h = Math.floor(m / 60), mm = m % 60;
+    if (!mm) return h + ' 时';
+    if (mm === 30) return h + ' 时半';
+    return h + ' 时 ' + mm + ' 分';
   }
 
   /* ── 做完：落一枚印，墨先晕开 ── */
@@ -255,6 +271,9 @@
   }
 
   function say(msg) {
+    try {
+      if (global.UI && UI.toast) { UI.toast(msg); return; }
+    } catch (e) {}
     const t = document.querySelector('#toast');
     if (!t) return;
     t.textContent = msg;

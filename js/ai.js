@@ -342,8 +342,23 @@
      平时一句都不多说。
      ───────────────────────────────────────────── */
 
+  /* 最近一次是不是走的本地兜底（UI 用来决定要不要标注「本地模板」） */
+  let lastLocal = false;
+
+  /* 失败原因说人话，不把 HTTP 状态码丢给用户 */
+  function why(err) {
+    const m = String((err && err.message) || '');
+    if (/abort|timeout/i.test(m)) return 'timeout';
+    if (/Failed to fetch|NetworkError|offline/i.test(m)) return 'offline';
+    return 'server';
+  }
+
   function chat(messages, opt) {
     const o = opt || {};
+    /* 断网就别等了，直接让上层走本地兜底 */
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(new Error('offline'));
+    }
     const ctl = ('AbortController' in window) ? new AbortController() : null;
     const timer = setTimeout(() => { if (ctl) ctl.abort(); }, o.timeout || 20000);
     const init = {
@@ -354,13 +369,13 @@
     if (ctl) init.signal = ctl.signal;
     return fetch('/api/ai', init).then(res => {
       clearTimeout(timer);
-      if (!res.ok) throw new Error('服务返回 ' + res.status);
+      if (!res.ok) throw new Error('server');
       return res.json();
     }).then(data => {
       const c = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-      if (!c) throw new Error('空返回');
+      if (!c) throw new Error('server');
       return String(c);
-    }, err => { clearTimeout(timer); throw err; });
+    }, err => { clearTimeout(timer); throw new Error(why(err)); });
   }
 
   /* 从模型返回里硬抠出 JSON（模型偶尔废话） */
@@ -369,6 +384,29 @@
     const a = s.indexOf(open), b = s.lastIndexOf(close);
     if (a === -1 || b === -1 || b <= a) throw new Error('没按格式返回');
     return JSON.parse(s.slice(a, b + 1));
+  }
+
+  /* 模型没给规矩 JSON 时的兜底：按行/序号把句子捞出来 */
+  function linesOf(text) {
+    return String(text || '')
+      .split(/\r?\n|；|;/)
+      .map(x => x.replace(/^[\s\-—·*•\d.、)）(（]+/, '').replace(/["'「」]/g, '').trim())
+      .filter(x => x && x.length >= 2 && x.length <= 30 && !/^[\[{）。，,、]$/.test(x));
+  }
+
+  function toList(v) {
+    if (Array.isArray(v)) return v;
+    if (v && Array.isArray(v.steps)) return v.steps;
+    if (v && Array.isArray(v.items)) return v.items;
+    if (v && Array.isArray(v.list)) return v.list;
+    return null;
+  }
+
+  /* 本地兜底的三步模板：不假装懂这件事，只给能立刻动的三个动作 */
+  function localSteps(title) {
+    const t = String(title || '').replace(/[。！？\s]+$/, '');
+    const short = t.length > 10 ? t.slice(0, 10) : t;
+    return ['找出和「' + short + '」有关的旧文件', '只写最要紧的那一小块', '发给该看的人，先要一句反馈'];
   }
 
   /* ── 拆步：把「写方案」拆成今天就能开始的第一步 ──
@@ -390,16 +428,40 @@
       { role: 'system', content: '你只输出 JSON 数组，不输出任何其他文字。' },
       { role: 'user', content: prompt }
     ], { timeout: 22000 });
-    const arr = grabJSON(text, '[', ']');
-    if (!Array.isArray(arr)) throw new Error('格式不对');
-    return arr.map(x => String(x == null ? '' : x).replace(/^[\s\-—·\d.、]+/, '').trim())
+    let arr = null;
+    try {
+      arr = toList(grabJSON(text, '[', ']'));
+    } catch (e) {
+      arr = toList(linesOf(text));
+    }
+    const out = (arr || []).map(x => String(x == null ? '' : x).replace(/^[\s\-—·\d.、]+/, '').trim())
       .filter(x => x && x.length <= 30)
       .slice(0, 5);
+    if (!out.length) throw new Error('没拆出来');
+    lastLocal = false;
+    return out;
   }
 
   /* ── 复盘：从这几天的记录里说一句人话 ──
-     不要「你做得很好」，要指出一个具体模式 + 一个具体改法。 */
-  async function review(facts) {
+     不要「你做得很好」，要指出一个具体模式 + 一个具体改法。
+     连不上模型时用本地拼一句：宁可朴素，也不给技术报错。 */
+  function reviewLocal(f) {
+    const o = f || {};
+    const done = Number(o.done) || 0;
+    const total = Number(o.total) || 0;
+    const mins = Number(o.mins) || 0;
+    if (!total) return '这周样本太少，下周再看。先把每天最想做完的那一件写下来。';
+    const rate = Math.round(done / Math.max(1, total) * 100);
+    const busiest = o.busiestBlock ? '最挤的是' + o.busiestBlock : '';
+    let tail;
+    if (rate >= 80) tail = '量给得合适，下周把最难的那件放早上。';
+    else if (rate >= 50) tail = '一半能落地，下周少塞一件，留出缓冲。';
+    else tail = '这周塞得比做得快，下周先只定三件要紧的。';
+    return `这周写完 ${done}/${total} 件（${rate}%）${mins ? '，实际用了 ' + mins + ' 分钟' : ''}${busiest ? '，' + busiest : ''}。${tail}`;
+  }
+
+  async function review(facts, f) {
+    lastLocal = false;
     const prompt = [
       '你是一个说话很直、但不刻薄的朋友，看别人一周的记录说一句实话。',
       '规则：',
@@ -411,11 +473,27 @@
       '这一周的事实：',
       facts
     ].join('\n');
-    const text = await chat([
-      { role: 'system', content: '你只用中文说一段话，80 字以内，不输出 Markdown。' },
-      { role: 'user', content: prompt }
-    ], { timeout: 25000 });
-    return String(text).replace(/^["「]|["」]$/g, '').replace(/\*\*/g, '').trim().slice(0, 220);
+    try {
+      const text = await chat([
+        { role: 'system', content: '你只用中文说一段话，80 字以内，不输出 Markdown。' },
+        { role: 'user', content: prompt }
+      ], { timeout: 25000 });
+      return stripMd(text).slice(0, 220);
+    } catch (e) {
+      lastLocal = true;
+      return reviewLocal(f);
+    }
+  }
+
+  /* Markdown 一律剥干净再上屏 */
+  function stripMd(s) {
+    return String(s == null ? '' : s)
+      .replace(/```[\s\S]*?```/g, '')
+      .replace(/[*_`#>~]/g, '')
+      .replace(/^\s*[-–—·]\s+/gm, '')
+      .replace(/^["「『]|["」』]$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   /* ── 一句话没听懂时的兜底：让模型只判「这块 + 多久 + 是不是重复」 ── */
@@ -441,5 +519,9 @@
     };
   }
 
-  global.AI = { localOrganize, remoteOrganize, detectBlock, isPrimary, parseQuick, buildFromRule, breakdown, review, sniff };
+  global.AI = {
+    localOrganize, remoteOrganize, detectBlock, isPrimary, parseQuick, buildFromRule,
+    breakdown, localSteps, review, reviewLocal, sniff, stripMd,
+    get lastLocal() { return lastLocal; }
+  };
 })(window);

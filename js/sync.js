@@ -14,9 +14,18 @@
   let lastErr = '';
   let lastNotice = 0;
 
+  /* 站点可能挂在子目录下（GitHub Pages 的 /bianzou/），
+     所以默认地址要带上当前目录，否则会打到域名根的 /api/sync */
+  function here() {
+    try {
+      const p = location.pathname.replace(/[^/]*$/, '');
+      return location.origin + p.replace(/\/+$/, '');
+    } catch (e) { return location.origin; }
+  }
+
   function cfg() {
     const s = (global.Store && Store.state.settings) || {};
-    const url = (s.syncUrl || '').trim().replace(/\/+$/, '') || location.origin;
+    const url = (s.syncUrl || '').trim().replace(/\/+$/, '') || here();
     return { on: !!s.syncOn, url };
   }
 
@@ -84,6 +93,7 @@
 
   function stop() {
     if (timer) { clearInterval(timer); timer = null; }
+    clearTimeout(deb); deb = null;
   }
 
   function restart() { start(); }

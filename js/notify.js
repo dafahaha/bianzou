@@ -148,6 +148,20 @@
     setTimeout(() => check(), 1200);
   }
 
+  /* 关掉提醒时把定时器清干净，别留着空转 */
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+
+  /* 开关改了就地重启，不用杀进程重进 */
+  function sync() {
+    try {
+      const want = Store.modOn('notify') || Store.modOn('sound');
+      if (want) start(); else stop();
+      return want;
+    } catch (e) { return false; }
+  }
+
   /* ── 打开时的补提醒 ── */
   function missed(date) {
     const now = new Date();
@@ -173,6 +187,6 @@
 
   global.Notify = {
     supported, permission, requestPermission, show, chime,
-    start, check, fireBlock, missed, markAllFired, silentNow
+    start, stop, sync, check, fireBlock, missed, markAllFired, silentNow
   };
 })(window);

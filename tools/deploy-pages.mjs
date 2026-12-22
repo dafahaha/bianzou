@@ -15,7 +15,8 @@ const OWNER = 'dafahaha';
 const REPO = 'bianzou';
 const BRANCH = 'main';
 
-const SKIP_DIR = new Set(['.git', 'node_modules', 'data', '.vscode', '.idea']);
+/* 不往线上传的东西：截图（几 MB，和网页无关）、会话审计留档 */
+const SKIP_DIR = new Set(['.git', 'node_modules', 'data', '.vscode', '.idea', 'screenshots', 'audit']);
 const SKIP_FILE = new Set(['key.txt', '.DS_Store', 'Thumbs.db']);
 const SKIP_EXT = ['.log', '.tmp'];
 

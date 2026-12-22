@@ -73,11 +73,13 @@
   ];
 
   /* ── 持久化 ── */
+  var lastErr = '';          /* 'corrupt' | 'quota' | '' —— 给 UI 一句人话 */
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') throw new Error('结构不对');
         state = {
           v: 1,
           items: Array.isArray(p.items) ? p.items : [],
@@ -87,26 +89,44 @@
         };
       }
     } catch (e) {
-      console.warn('读取失败，使用空数据', e);
+      /* 存盘坏了：先把原始内容原样另存一份，再空着起来。
+         绝不覆盖——用户的历史哪怕读不出来，也得有机会捞回去。 */
+      try {
+        const raw = localStorage.getItem(KEY);
+        if (raw) {
+          localStorage.setItem(KEY + '.corrupt-' + Date.now(), raw);
+          lastErr = 'corrupt';
+        }
+      } catch (e2) {}
+      console.warn('读取失败，已另存原始数据', e);
     }
     return state;
   }
 
+  function write() {
+    const json = JSON.stringify(state);
+    localStorage.setItem(KEY, json);
+  }
+
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      try {
-        localStorage.setItem(KEY, JSON.stringify(state));
-      } catch (e) {
-        console.error('保存失败', e);
-      }
-    }, 60);
+    saveTimer = setTimeout(saveNow, 60);
   }
 
   function saveNow() {
     clearTimeout(saveTimer);
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    try {
+      write();
+      return true;
+    } catch (e) {
+      lastErr = 'quota';
+      console.error('保存失败', e);
+      emit();
+      return false;
+    }
   }
+
+  function lastError() { const v = lastErr; lastErr = ''; return v; }
 
   function emit() { listeners.forEach(fn => { try { fn(state); } catch (e) { console.error(e); } }); }
 
@@ -978,18 +998,23 @@
   /* ── 算法辅助：最早/最晚 ── */
   function blockOf(id) { return BLOCK_MAP[id] || BLOCK_MAP.am; }
 
+  /* 完成口径要分清三件事：真做完 / 主动放下 / 还欠着。
+     放下的不算「做完」，但也不该被当成负债压在人身上。 */
   function dayStats(date) {
     const list = entriesOn(date);
+    const done = list.filter(e => e.done && !e.dropped).length;
+    const dropped = list.filter(e => e.done && e.dropped).length;
     return {
       total: list.length,
-      done: list.filter(e => e.done).length,
+      done,
+      dropped,
       open: list.filter(e => !e.done).length
     };
   }
 
   global.Store = {
     KEY, BLOCKS, BLOCK_MAP, WEEKDAYS,
-    load, save, saveNow, sub, commit, device, applyRemote,
+    load, save, saveNow, lastError, sub, commit, device, applyRemote,
     entriesOn, inbox, blockEntries, dayStats,
     addNote, placeEntry, unplaceEntry, toggleDone, removeEntry, updateEntry, reorder,
     addItem, updateItem, removeItem, items,

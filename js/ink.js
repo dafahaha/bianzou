@@ -2,7 +2,7 @@
    变奏 · 生成式美术系统「纸 · 墨 · 朱」
    纯 SVG 运行时生成：零素材、零依赖、离线可用
    - paper     手工纸纹（可平铺背景）
-   - seal      今日之印（完成度驱动印泥浓淡）
+   - seal      今日之印（真汉字 · 白文/朱文 · 完成度驱动印泥）
    - motif     节奏序列墨点（规则缩略图）
    - blot      一滴墨（扩散动画首帧）
    - brushLine 手绘细分隔线
@@ -83,8 +83,8 @@
 
       /* 水渍：几团大尺度暖色径向晕染，位置内收、边缘渐隐，平铺不露接缝 */
       var blotches = [
-        [0.30, 0.34, 0.40, 0.50], [0.70, 0.62, 0.44, 0.40],
-        [0.58, 0.22, 0.34, 0.34], [0.22, 0.74, 0.38, 0.32]
+        [0.30, 0.34, 0.40, 0.40], [0.70, 0.62, 0.44, 0.32],
+        [0.58, 0.22, 0.34, 0.27], [0.22, 0.74, 0.38, 0.25]
       ];
       var defs = '', layers = [], i;
       for (i = 0; i < blotches.length; i++) {
@@ -99,8 +99,8 @@
          透明度压到极低，实测正文对比度下降 ≤3%（见 docs/art-v16.md） */
       var fibers = [], margin = 36;
       var fCount = 80, dCount = 30;
-      var fOp = (dark ? 0.016 : 0.015) * grainK;
-      var dOp = (dark ? 0.018 : 0.018) * grainK;
+      var fOp = 0.015 * grainK;
+      var dOp = 0.015 * grainK;
       for (i = 0; i < fCount; i++) {
         var x = margin + r() * (S - margin * 2), y = margin + r() * (S - margin * 2);
         var a = r() * Math.PI, len = 4 + r() * 7;
@@ -128,6 +128,27 @@
   }
 
   /* ═══════════════════════════ 2. 今日之印 ═══════════════════════════ */
+  var sealSeq = 0;
+  var CN_M = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
+  var CN_D = ['一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+  function cnMonth(m) { return CN_M[m - 1] + '月'; }
+  function cnDay(d) {
+    if (d < 10) return '初' + CN_D[d - 1];
+    if (d === 10) return '初十';
+    if (d < 20) return '十' + CN_D[d - 11];
+    if (d === 20) return '二十';
+    if (d < 30) return '廿' + CN_D[d - 21];
+    return '三十';
+  }
+
+  /* 公历日期 → 印面汉字（月 + 日，竖排用单字数组） */
+  function sealChars(dateStr) {
+    var m = String(dateStr == null ? '' : dateStr).match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (!m) return ['今', '日'];
+    return (cnMonth(+m[2]) + cnDay(+m[3])).split('');
+  }
+
   function seal(dateStr, fill, opts) {
     try {
       opts = opts || {};
@@ -136,60 +157,68 @@
       fill = clamp(fill, 0, 1);
       var P = pal(opts.theme);
       var size = opts.size || 64;
+      var style = opts.style === 'zhuwen' ? 'zhuwen' : 'baiwen';
       var seed = hashStr(dateStr);
       var r = rng(seed);
-      var M = 7, cell = (64 - M * 2) / 3;
+      var h = seed.toString(36) + '_' + (++sealSeq);   /* 同文档多枚印章：ID 必须唯一 */
+      var serif = "'Songti SC','Noto Serif SC','Source Han Serif SC',Georgia,serif";
 
-      var parts = [];
-      var i, c, col, row, cx, cy, v, t, op, rr;
+      var chars = sealChars(dateStr);
+      var rightN = Math.ceil(chars.length / 2);
+      var right = chars.slice(0, rightN);       /* 右列先读，自上而下 */
+      var left = chars.slice(rightN);
 
-      /* 边框：四条边各一段，手工刻印的粗细不匀与缺口由种子决定 */
-      var sides = [[M, M, 64 - M, M], [64 - M, M, 64 - M, 64 - M], [64 - M, 64 - M, M, 64 - M], [M, 64 - M, M, M]];
-      for (i = 0; i < 4; i++) {
-        t = 0.12 + r() * 0.75;
-        var bp = sides[i];
-        var wob = (r() - 0.5) * 2.4;
-        var sw = 2.0 + r() * 1.3;
-        var bop = fill >= t ? 1 : (fill >= t - 0.22 ? (fill - (t - 0.22)) / 0.22 : 0);
-        if (bop > 0.02) {
-          parts.push('<line x1="' + (bp[0] + wob) + '" y1="' + (bp[1] - wob) + '" x2="' + (bp[2] - wob) + '" y2="' + (bp[3] + wob) +
-            '" stroke="' + P.cinnabar + '" stroke-width="' + sw.toFixed(1) + '" stroke-linecap="square" opacity="' + (bop * 0.9).toFixed(2) + '"/>');
-        }
+      /* 压力遮罩半径：低完成度只盖上一角，高完成度满印
+         注意半径要给足：汉字骨架（x 0.34~0.66 / y 0.28~0.85）必须永远在
+         印泥范围内，否则小尺寸下会像「渲染坏了」而不是「盖得轻」 */
+      var pr = 0.72 + 0.30 * fill;
+      var pcx = (0.34 + r() * 0.12).toFixed(2);
+      var pcy = (0.30 + r() * 0.12).toFixed(2);
+      var press = (0.62 + 0.38 * fill).toFixed(2);
+      var chipSeed = hashStr(String(dateStr) + '#chip') % 1000;
+
+      var defs = [];
+      /* 崩口滤镜：湍流位移让边框与字缘有细微破损 */
+      defs.push('<filter id="w' + h + '" x="-5%" y="-5%" width="110%" height="110%">' +
+        '<feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="' + (seed % 1000) + '" result="n"/>' +
+        '<feDisplacementMap in="SourceGraphic" in2="n" scale="2.0" xChannelSelector="R" yChannelSelector="G"/></filter>');
+      /* 啃红噪声：随机吃掉少量印泥，模拟印泥不匀 */
+      defs.push('<filter id="n' + h + '"><feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves="2" seed="' + chipSeed + '" result="t"/>' +
+        '<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.9 0.9 0.9 0 -0.55"/></filter>');
+      defs.push('<mask id="c' + h + '"><rect width="100" height="100" fill="#fff"/>' +
+        '<rect width="100" height="100" filter="url(#n' + h + ')" fill="#000" opacity="0.22"/></mask>');
+      /* 压力遮罩：径向白渐变，椭圆内为盖到的印泥，外围渐隐归零 */
+      defs.push('<radialGradient id="p' + h + '" cx="' + pcx + '" cy="' + pcy + '" r="' + pr.toFixed(2) + '">' +
+        '<stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset="70%" stop-color="#fff" stop-opacity="1"/>' +
+        '<stop offset="100%" stop-color="#fff" stop-opacity="0"/></radialGradient>');
+      defs.push('<mask id="pm' + h + '"><rect width="100" height="100" fill="url(#p' + h + ')"/></mask>');
+
+      /* 印面文字：2 列竖排，右列先读（x=66）、左列后读（x=34），三行 y=28/51/74 */
+      var g = [], i, x, y;
+      function text(ch, col, row) {
+        x = col === 0 ? 66 : 34; y = 28 + row * 23;
+        g.push('<text x="' + x + '" y="' + y + '" font-family="' + serif + '" font-size="21" font-weight="700" ' +
+          'text-anchor="middle" dominant-baseline="central" fill="' + (style === 'baiwen' ? '#FAF8F3' : P.cinnabar) + '">' + ch + '</text>');
+      }
+      for (i = 0; i < right.length; i++) text(right[i], 0, i);
+      for (i = 0; i < left.length; i++) text(left[i], 1, i);
+
+      var inner;
+      if (style === 'baiwen') {
+        /* 白文：红底挖白字，外加一圈白框 */
+        inner = '<rect x="7" y="7" width="86" height="86" rx="5" fill="' + P.cinnabar + '"/>' +
+          '<rect x="12" y="12" width="76" height="76" rx="3" fill="none" stroke="#FAF8F3" stroke-width="1.6" opacity="0.85"/>' +
+          g.join('');
+      } else {
+        /* 朱文：白底红字 + 红边框 */
+        inner = '<rect x="8" y="8" width="84" height="84" rx="4" fill="' + P.paper + '"/>' +
+          '<rect x="8" y="8" width="84" height="84" rx="4" fill="none" stroke="' + P.cinnabar + '" stroke-width="3"/>' +
+          g.join('');
       }
 
-      /* 3×3 网格：横笔 / 竖笔 / 方块 / 空，似字非字的篆刻纹样 */
-      for (c = 0; c < 9; c++) {
-        col = c % 3; row = Math.floor(c / 3);
-        cx = M + col * cell; cy = M + row * cell;
-        v = r(); t = 0.1 + r() * 0.85;
-        op = fill >= t ? 1 : (fill >= t - 0.22 ? (fill - (t - 0.22)) / 0.22 : 0);
-        if (op <= 0.02) continue;
-        var ink = P.cinnabar;
-        if (v < 0.22) continue;                       /* 空 */
-        else if (v < 0.52) {                          /* 横笔 */
-          parts.push('<rect x="' + (cx + 2) + '" y="' + (cy + cell / 2 - 2.3) + '" width="' + (cell - 4) + '" height="4.6" rx="1.2" fill="' + ink + '" opacity="' + op.toFixed(2) + '"/>');
-        } else if (v < 0.80) {                        /* 竖笔 */
-          parts.push('<rect x="' + (cx + cell / 2 - 2.3) + '" y="' + (cy + 2) + '" width="4.6" height="' + (cell - 4) + '" rx="1.2" fill="' + ink + '" opacity="' + op.toFixed(2) + '"/>');
-        } else {                                      /* 方块 */
-          parts.push('<rect x="' + (cx + 2.6) + '" y="' + (cy + 2.6) + '" width="' + (cell - 5.2) + '" height="' + (cell - 5.2) + '" rx="1.6" fill="' + ink + '" opacity="' + op.toFixed(2) + '"/>');
-        }
-      }
-
-      /* 印泥颗粒：细碎点斑驳，低不透明度 */
-      var dots = 16;
-      for (i = 0; i < dots; i++) {
-        t = 0.05 + r() * 0.9;
-        op = fill >= t ? 1 : 0;
-        if (op <= 0) continue;
-        rr = 0.7 + r() * 0.9;
-        parts.push('<circle cx="' + (M + r() * (64 - M * 2)).toFixed(1) + '" cy="' + (M + r() * (64 - M * 2)).toFixed(1) +
-          '" r="' + rr.toFixed(1) + '" fill="' + P.cinnabarDeep + '" opacity="' + (0.28 * op).toFixed(2) + '"/>');
-      }
-
-      /* 整体印泥厚薄：完成度越低越淡 */
-      var groupOp = (0.22 + 0.78 * fill).toFixed(2);
-      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="' + size + '" height="' + size + '">' +
-        '<g opacity="' + groupOp + '">' + parts.join('') + '</g></svg>';
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="' + size + '" height="' + size + '">' +
+        '<defs>' + defs.join('') + '</defs>' +
+        '<g opacity="' + press + '" mask="url(#pm' + h + ')"><g filter="url(#w' + h + ')" mask="url(#c' + h + ')">' + inner + '</g></g></svg>';
     } catch (e) {
       return emptySvg(64, 64);
     }
@@ -307,24 +336,46 @@
       var parts = [], i, x, y = H / 2;
       function X(at) { return pad + (W - pad * 2) * at / 24; }
 
-      /* 已完成：相邻完成点之间墨色相连 */
+      /* 时标刻度：6 / 12 / 18 / 23，极浅竖向参考线 */
+      var ticks = [6, 12, 18, 23];
+      for (i = 0; i < ticks.length; i++) {
+        var tx = X(ticks[i]);
+        parts.push('<line x1="' + tx.toFixed(1) + '" y1="8" x2="' + tx.toFixed(1) + '" y2="' + (H - 6) +
+          '" stroke="' + P.rule + '" stroke-width="1" opacity="0.6"/>');
+        parts.push('<text x="' + tx.toFixed(1) + '" y="10" font-size="8" fill="' + P.ink3 + '" text-anchor="middle">' + ticks[i] + '</text>');
+      }
+      /* 淡底轨 */
+      parts.push('<line x1="' + pad + '" y1="' + y + '" x2="' + (W - pad) + '" y2="' + y + '" stroke="' + P.rule + '" stroke-width="1"/>');
+
+      /* 毛笔一笔带过：两端收尖、中间略粗的连线 ribbons */
+      function ribbon(x1, x2) {
+        var n = 4, top = [], bot = [], k, t, hw;
+        for (k = 0; k <= n; k++) {
+          t = k / n;
+          var rx = x1 + (x2 - x1) * t;
+          hw = 1.5 * (0.45 + 0.55 * Math.sin(Math.PI * t));
+          top.push([rx, y - hw]);
+          bot.push([rx, y + hw]);
+        }
+        var d = 'M' + top[0].map(function (v) { return v.toFixed(1); }).join(' ');
+        for (k = 1; k <= n; k++) d += ' L' + top[k].map(function (v) { return v.toFixed(1); }).join(' ');
+        for (k = n; k >= 0; k--) d += ' L' + bot[k].map(function (v) { return v.toFixed(1); }).join(' ');
+        return '<path d="' + d + ' Z" fill="' + P.ink + '" opacity="0.8"/>';
+      }
+
+      /* 已完成：相邻完成点之间墨色相连；未完成：空心细环 */
       var prevDone = null;
       for (i = 0; i < list.length; i++) {
         x = X(list[i].at);
         if (list[i].done) {
-          if (prevDone != null) {
-            parts.push('<line x1="' + prevDone.toFixed(1) + '" y1="' + y + '" x2="' + x.toFixed(1) + '" y2="' + y +
-              '" stroke="' + P.ink + '" stroke-width="1.6" opacity="0.8"/>');
-          }
-          parts.push('<circle cx="' + x.toFixed(1) + '" cy="' + y + '" r="3.6" fill="' + P.ink + '" opacity="0.92"/>');
+          if (prevDone != null) parts.push(ribbon(prevDone, x));
+          parts.push('<circle cx="' + x.toFixed(1) + '" cy="' + y + '" r="4.2" fill="' + P.ink + '" opacity="0.95"/>');
           prevDone = x;
         } else {
-          parts.push('<circle cx="' + x.toFixed(1) + '" cy="' + y + '" r="2.4" fill="none" stroke="' + P.ink3 + '" stroke-width="1.2" opacity="0.6"/>');
+          parts.push('<circle cx="' + x.toFixed(1) + '" cy="' + y + '" r="3" fill="none" stroke="' + P.ink3 + '" stroke-width="1.1" opacity="0.6"/>');
           prevDone = null;
         }
       }
-      /* 淡底轨 */
-      parts.unshift('<line x1="' + pad + '" y1="' + y + '" x2="' + (W - pad) + '" y2="' + y + '" stroke="' + P.rule + '" stroke-width="1"/>');
       return '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">' + parts.join('') + '</svg>';
     } catch (e) {
       return emptySvg(300, 40);

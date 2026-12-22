@@ -78,15 +78,17 @@
     $('#inboxCount').textContent = n;
     $('#inboxBtn').classList.toggle('hot', n > 0);
 
-    /* 今日之印：一枚小印，替你说今天完成得怎么样 */
+    /* 今日之印：顶栏一枚小印，当天做得越多，印泥越浓 */
     const sb = $('#sealBtn');
     if (sb) {
-      const on = Store.modOn('seal') && view.date === D.today() && window.Ink && Ink.seal;
+      const on = Store.modOn('seal') && view.date === D.today();
       sb.hidden = !on;
       if (on) {
         const st = Store.dayStats(view.date);
         const fill = st.total ? st.done / st.total : 0;
-        sb.innerHTML = Ink.seal(view.date, fill, { size: 30, theme: document.documentElement.dataset.theme });
+        const c = D.cnDate(view.date);
+        sb.innerHTML = `<i>${c.d}</i>`;
+        sb.style.setProperty('--ink-press', (0.34 + fill * 0.66).toFixed(2));
         sb.title = '今日之印 · 做完 ' + st.done + '/' + st.total;
       }
     }
@@ -253,7 +255,25 @@
         <div class="list${list.length ? '' : ' empty-placeholder'}">${list.length ? inner : ''}</div>
       </section>`;
     }).join('');
-    $('#day').innerHTML = renderMood(date) + renderNow(date) + html;
+    $('#day').innerHTML = renderMood(date) + renderEmpty(date) + renderNow(date) + html;
+  }
+
+  /* 空的一天：不摆一堆空块给人看，先给三个真能点出来的例子 */
+  function renderEmpty(date) {
+    if (Store.entriesOn(date).length) return '';
+    const eg = [
+      ['喝水 每天', '每天一条，铺满未来两周'],
+      ['背单词 早 1,3,2,4', '按 1·3·2·4 的天数间隔变奏'],
+      ['买菜 下午', '就今天下午'],
+      ['体检 半个月内', '不急，它挑最空的一天']
+    ];
+    return `<div class="day-empty">
+      <p class="de-l">${date === D.today() ? '今天还空着。' : '这一天还空着。'}</p>
+      <p class="de-s">在下面写一句就行。也可以先点一个，看它怎么长出来 ——</p>
+      <div class="de-chips">
+        ${eg.map(([t, d]) => `<button data-eg="${esc(t)}"><b>${esc(t)}</b><i>${esc(d)}</i></button>`).join('')}
+      </div>
+    </div>`;
   }
 
   /* ── 便签堆 ── */
@@ -479,14 +499,26 @@
               ai.textContent = '在想…';
               try {
                 const ctx = [e.note || '', e.ifThen ? '触发：' + e.ifThen : '', e.est ? '预估 ' + fmtMin(e.est) : ''].filter(Boolean).join('；');
-                const steps = await AI.breakdown(e.title, ctx);
+                let steps;
+                try {
+                  steps = await AI.breakdown(e.title, ctx);
+                } catch (err) {
+                  /* 连不上模型不该是一个死路：给一个能立刻改的本地三步 */
+                  steps = AI.localSteps(e.title);
+                  ta.value = steps.join('\n');
+                  ai.textContent = '再拆一次';
+                  toast('没连上模型 · 先给你一个本地模板，随手改成你的');
+                  ai.disabled = false;
+                  return;
+                }
                 if (!steps.length) throw new Error('没拆出来');
                 ta.value = steps.join('\n');
                 ai.textContent = '再拆一次';
                 toast('拆成 ' + steps.length + ' 步 · 觉得不对就改它');
               } catch (err) {
-                ai.textContent = '没接上 · 再试一次';
-                toast('AI 这次没接上（' + (err.message || '网络') + '），自己写也一样');
+                ta.value = AI.localSteps(e.title).join('\n');
+                ai.textContent = '再拆一次';
+                toast('这台设备没连上模型 · 先给你三步，随手改');
               }
               ai.disabled = false;
             };
@@ -1279,6 +1311,7 @@
         const p = ev.target.closest('[data-preset]');
         if (p) {
           Store.applyPreset(p.dataset.preset);
+          if (window.Notify && Notify.sync) Notify.sync();
           openMods(); renderAll();
           toast('切到「' + (Store.PRESETS.find(x => x.id === p.dataset.preset) || {}).name + '」');
           return;
@@ -1288,6 +1321,11 @@
           const id = row.dataset.mod;
           const on = !Store.mods()[id];
           Store.setMod(id, on);
+          /* 提醒与提示音的开关要当场生效，不能等下次打开 App */
+          if (window.Notify && Notify.sync) Notify.sync();
+          if (!on && window.Sound && Sound.ok) {
+            try { Sound.breath(false); Sound.setScene(''); } catch (e) {}
+          }
           const def = Store.MODULES.find(x => x.id === id);
           openMods(); renderAll();
           toast(def.name + (on ? ' 开了' : ' 关了'));
@@ -1369,8 +1407,9 @@
             busiest && busiest.total ? `最挤的一天 ${D.cnDate(busiest.date).m}/${D.cnDate(busiest.date).d} 有 ${busiest.total} 件` : '',
             now.logCount ? `写了 ${now.logCount} 笔记` : ''
           ].filter(Boolean).join('；');
-          const line = await AI.review(facts);
-          box.innerHTML = '<p class="wk-ai">' + esc(line) + '</p><button class="btn btn-line" data-wk="saycopy">把这句也复制走</button>';
+          const line = await AI.review(facts, { done: now.done, total: now.total, mins: now.actual || 0, busiestBlock: busiest && busiest.block ? Store.blockOf(busiest.block).name : '' });
+          const localTag = AI.lastLocal ? '<i class="wk-local">本地拼的 · 没连上模型</i>' : '';
+          box.innerHTML = '<p class="wk-ai">' + esc(line) + '</p>' + localTag + '<button class="btn btn-line" data-wk="saycopy">把这句也复制走</button>';
           body.onclick = ev2 => {
             const t2 = ev2.target.closest('[data-wk]');
             if (!t2) return;
@@ -1389,8 +1428,8 @@
           };
         } catch (err) {
           ai.disabled = false;
-          ai.textContent = '没接上 · 再试一次';
-          toast('AI 这次没接上（' + (err.message || '网络') + '）');
+          ai.textContent = '再说一句';
+          toast('这次没说成，再点一下试试');
         }
       };
     });
@@ -1554,17 +1593,15 @@
         <div class="sd-count">${i + 1} / ${undone.length}${i ? ' · 还剩 ' + left + ' 件' : ''}</div>
         <div class="sd-title">${esc(e.title)}</div>
         <div class="sd-meta">${Store.blockOf(e.block).name}${e.est && Store.modOn('time') ? ' · 估 ' + fmtMin(e.est) : ''}${e.postponed ? ' · 拖了 ' + e.postponed + ' 次' : ''}</div>
-        <div class="hint" style="margin:18px 0 20px;line-height:1.9">
-          没做完不算失败。<br/>给它一个去处，就不用再想它。
+        <div class="hint" style="margin:12px 0 16px;line-height:1.8">
+          没做完不算失败。给它一个去处，就不用再想它。
         </div>
         <div class="sd-acts">
-          <button class="btn btn-solid" data-sd="tomorrow">挪到明天</button>
-          <button class="btn btn-line" data-sd="drop">放掉这次</button>
+          <button class="sd-btn sd-solid" data-sd="tomorrow">挪到明天</button>
+          <button class="sd-btn" data-sd="keep">先留着</button>
+          <button class="sd-btn" data-sd="drop">放掉这次</button>
         </div>
-        <div class="seg" style="margin-top:12px">
-          <button data-sd="keep">还留着</button>
-          <button data-sd="all">剩下的全挪到明天</button>
-        </div>
+        <div class="sd-all"><button data-sd="all">剩下的全挪到明天</button></div>
       `, body => {
         body.onclick = ev => {
           const b = ev.target.closest('[data-sd]');
@@ -1641,18 +1678,19 @@
     const fill = st.total ? st.done / st.total : 0;
     const theme = document.documentElement.dataset.theme;
     const c = D.cnDate(d);
-    const big = window.Ink ? Ink.seal(d, fill, { size: 132, theme }) : '';
+    const big = window.Ink ? Ink.seal(d, fill, { size: 116, theme }) : '';
     const pct = Math.round(fill * 100);
+    const st2 = st.dropped ? ` · 放下 ${st.dropped}` : '';
     panel('今日之印', `
       ${big ? `<div class="seal-big">${big}</div>` : '<div class="hint">这台设备画不出印章</div>'}
       <div class="seal-line">${c.m} 月 ${c.d} 日 · 周${c.w}</div>
-      <div class="seal-stat">${st.total ? `今天做完 <b>${st.done}</b> / ${st.total} 件 · 印泥落 ${pct}%` : '今天还没有事落进来'}</div>
-      <div class="hint" style="text-align:center;margin:14px 0 18px">
-        同一枚印纹永远属于同一个日子；做完的越多，印泥越浓。日子过去就不再重复。
-      </div>
-      <div class="seg">
-        <button data-s="save">存成一张图</button>
+      <div class="seal-stat">${st.total ? `今天做完 <b>${st.done}</b> / ${st.total} 件${st2} · 印泥落 ${pct}%` : '今天还没有事落进来'}</div>
+      <div class="seal-acts"${st.total ? '' : ' hidden'}>
+        <button data-s="save" class="seal-primary">存成一张图</button>
         <button data-s="share">发出去</button>
+      </div>
+      <div class="hint" style="text-align:center;margin:14px 0 4px">
+        ${st.total ? '同一枚印永远属于同一个日子。日子过去，就不再重复。' : '记一件，这一天就有印了。'}
       </div>
     `, body => {
       const file = '变奏-印-' + d + '.png';
@@ -1713,8 +1751,8 @@
       <div class="dayline-list">
         ${list.map(e => `<div class="dl-row ${e.done ? 'on' : ''}"><span>${esc(Store.blockOf(e.block).name)}</span><b>${esc(e.title)}</b></div>`).join('')}
       </div>
-      <div class="seg" style="margin-top:16px">
-        <button data-dl="save">存成一张图</button>
+      <div class="seal-acts">
+        <button data-dl="save" class="seal-primary">存成一张图</button>
         <button data-dl="share">发出去</button>
       </div>
     `, body => {
@@ -1743,6 +1781,8 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     const m = document.querySelector('meta[name="theme-color"]');
     if (m) m.setAttribute('content', dark ? '#141312' : '#FAF8F3');
+    /* 纸纹：真烘出来的可平铺图，烘好之前先用纯底色顶住 */
+    if (window.Paper) window.Paper.apply(document.documentElement, dark ? 'dark' : 'light');
   }
 
   /* ── 下载 / 复制 ── */
@@ -2617,8 +2657,8 @@
     /* 输入 */
     const inp = $('#quickInput');
     const send = $('#addBtn');
-    function doAdd() {
-      const v = inp.value.trim();
+    function quickAdd(v0) {
+      const v = String(v0 == null ? inp.value : v0).trim();
       if (!v) return;
 
       /* 粘了多行 → 走批量 */
@@ -2646,6 +2686,9 @@
         toast('记下了', '安排', () => openPlace(r.entry.id));
       }
     }
+    function doAdd() { quickAdd(inp.value); }
+    /* 空状态里的示例：点一下就真的长出来，不是把字填进输入框 */
+    window.__quickAdd = quickAdd;
     send.onclick = doAdd;
     inp.addEventListener('keydown', ev => {
       if (ev.key === 'Enter') { ev.preventDefault(); doAdd(); }
@@ -2653,6 +2696,8 @@
 
     /* 今日表：点条目 */
     $('#day').addEventListener('click', ev => {
+      const eg = ev.target.closest('[data-eg]');
+      if (eg) { if (window.__quickAdd) window.__quickAdd(eg.dataset.eg); return; }
       const moodBtn = ev.target.closest('[data-mood]');
       if (moodBtn) {
         const v = Number(moodBtn.dataset.mood);
