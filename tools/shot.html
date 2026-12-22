@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:#FAF8F3}
+  #f{width:412px;height:920px;border:0;display:block}
+</style></head>
+<body>
+<iframe id="f" src="/index.html"></iframe>
+<script>
+const k = new URLSearchParams(location.search).get('k') || 'now';
+const f = document.getElementById('f');
+
+f.onload = () => {
+  const w = f.contentWindow, S = w.Store, U = w.UI, Dm = w.D;
+  const today = Dm.today();
+  const put = (title, date, blk, est, extra) => {
+    const e = S.addNote(title);
+    S.placeEntry(e.id, date, blk);
+    if (est) S.setEst(e.id, est);
+    if (extra) Object.assign(e, extra), S.commit();
+    return e;
+  };
+  const done = (title, date, blk, est, actual) => {
+    const e = put(title, date, blk, est);
+    S.toggleDone(e.id); S.setActual(e.id, actual);
+    return e;
+  };
+
+  /* 今天：下午塞满（4 件 210 分钟） */
+  const t1 = put('写周报 · 本周三件事', today, 'pm', 90);
+  const t2 = put('回女朋友消息', today, 'pm', 30, { ifThen: '一闲下来就先回她' });
+  put('背单词 第 12 组', today, 'pm', 45);
+  put('给房东打电话 · 退押金', today, 'pm', 45);
+
+  put('改方案第二稿', today, 'am', 90);
+  put('组会 · 对齐排期', today, 'am', 30);
+  done('拉伸 10 分钟', today, 'dawn', 15, 12);
+  done('午饭', today, 'noon', 30, 40);
+
+  put('跑步 30 分钟', today, 'eve', 30);
+  put('读书 · 二十页', today, 'eve', 30);
+
+  /* 前几天：给预估校准喂 5 组数据（实际 = 预估 × 1.5） */
+  for (let i = 0; i < 5; i++) {
+    done('旧任务 ' + (i + 1), Dm.addDays(today, -2 - i), 'am', 60, 90);
+  }
+
+  /* 本周：给周报与小报喂料 */
+  const ws = S.weekStart(today);
+  done('写周报 · 上周汇总', ws, 'am', 60, 75);
+  done('背单词 第 10 组', ws, 'eve', 30, 25);
+  done('洗衣服', ws, 'eve', 30, 40);
+  const lg = put('整理桌面', ws, 'pm', 30);
+  S.toggleDone(lg.id); S.setActual(lg.id, 45);
+  S.addLog(lg.id, { text: '顺手，听播客一起做完', tags: ['顺利'] });
+  S.setMood(ws, 2);
+  if (today !== ws) S.setMood(today, 2);
+
+  S.startTimer(t1.id);
+  S.state.meta.timer.at = Date.now() - 23 * 60000;
+  S.commitQuiet ? S.commitQuiet() : S.commit();
+  if (w.Notify) w.Notify.markAllFired(today);
+
+  /* 截图不要动画，否则会拍到滑到一半的样子 */
+  const st = f.contentDocument.createElement('style');
+  st.textContent = '*{transition:none!important;animation:none!important}';
+  f.contentDocument.head.appendChild(st);
+
+  U.renderAll();
+
+  const park = () => {
+    const d = f.contentDocument;
+    d.querySelectorAll('.sheet.on').forEach(s => {
+      s.style.transition = 'none';
+      s.style.transform = 'translateY(0)';
+      s.style.maxHeight = '100dvh';
+    });
+    const sc = d.querySelector('#scrim');
+    if (sc) { sc.style.transition = 'none'; sc.style.opacity = '1'; }
+  };
+
+  if (k === 'full') {
+    setTimeout(() => { U.openBlockLoad(today, 'pm'); park(); }, 120);
+  }
+  if (k === 'act') {
+    setTimeout(() => { U.openAction(t2.id); park(); }, 120);
+  }
+  if (k === 'one') {
+    S.setMod('one', true);
+    U.renderAll();
+  }
+  if (k === 'qbar') {
+    U.askActual(t2);
+  }
+  if (k === 'gap') {
+    S.addItem({ title: '和女朋友聊天', mode: 'rhythm', rhythm: { type: 'interval', interval: 1, anchor: Dm.addDays(today, -6) }, block: 'eve' });
+    U.renderAll();
+  }
+  if (k === 'mods') {
+    setTimeout(() => { U.openMods(); park(); }, 120);
+  }
+  if (k === 'weekly') {
+    setTimeout(() => { U.openWeekly(); park(); }, 120);
+  }
+  if (k === 'more') {
+    setTimeout(() => { f.contentDocument.querySelector('#moreBtn').click(); park(); }, 120);
+  }
+  if (k === 'dark') {
+    S.set('theme', 'dark'); U.applyTheme();
+    setTimeout(() => U.renderAll(), 80);
+  }
+  if (k === 'search') {
+    setTimeout(() => { U.openSearch('周报'); park(); }, 140);
+  }
+  if (k === 'tpl') {
+    ['遛狗 20 分钟', '吃药', '拉伸', '洗杯子'].forEach((t, i) => S.addTemplate({ title: t.split(' ')[0], block: ['eve', 'noon', 'dawn', 'am'][i], est: i ? 0 : 20 }));
+    S.setSteps(t1.id, ['翻上周的记录', '只写三件事', '发出去']);
+    S.toggleStep(t1.id, 0);
+    U.renderAll();
+    setTimeout(() => { f.contentWindow.scrollTo(0, 99999); }, 150);
+  }
+  if (k === 'export') {
+    setTimeout(() => { U.openExport(); park(); }, 140);
+  }
+  if (k === 'tpls') {
+    setTimeout(() => { U.openTemplates(); park(); }, 140);
+  }
+  if (k === 'seal') {
+    setTimeout(() => { U.openSeal(today); park(); }, 160);
+  }
+  if (k === 'shutdown') {
+    setTimeout(() => { U.openShutdown(); park(); }, 160);
+  }
+  if (k === 'dayline') {
+    setTimeout(() => { U.openDayline(today); park(); }, 160);
+  }
+  if (k === 'focus') {
+    setTimeout(() => { w.Focus.open(t1.id); }, 160);
+  }
+  if (k === 'focusdone') {
+    setTimeout(() => {
+      w.Focus.open(t1.id);
+      setTimeout(() => {
+        const r = f.contentDocument.querySelector('#focusRoot');
+        r.classList.add('done');
+        const se = f.contentDocument.querySelector('#fxSeal');
+        if (se) se.style.opacity = '.9';
+      }, 220);
+    }, 160);
+  }
+  if (k === 'focusdark') {
+    S.set('theme', 'dark'); U.applyTheme();
+    setTimeout(() => { w.Focus.open(t1.id); }, 200);
+  }
+  if (k === 'focusscenes') {
+    setTimeout(() => {
+      w.Focus.open(t1.id);
+      setTimeout(() => { f.contentDocument.querySelector('#fxMore').click(); }, 200);
+    }, 160);
+  }
+};
+</script>
+</body></html>

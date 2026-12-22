@@ -1,0 +1,7 @@
+key.txt
+data/
+node_modules/
+screenshots/*.tmp
+
+docs/*.tmp
+*.log

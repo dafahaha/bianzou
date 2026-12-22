@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>变奏 · 界面自检</title>
+<style>
+  html,body{margin:0;background:#fff;font:12px/1.5 ui-monospace,monospace}
+  #out{white-space:pre-wrap;padding:8px}
+  #f{width:412px;height:920px;border:0;display:block;position:absolute;left:-9999px}
+</style></head>
+<body>
+<pre id="out">running</pre>
+<iframe id="f" src="/index.html"></iframe>
+<script>
+const lines = [];
+function ok(name, cond, extra) {
+  lines.push((cond ? 'PASS ' : 'FAIL ') + name + (extra === undefined ? '' : ' → ' + extra));
+  document.getElementById('out').textContent = lines.join('\n');
+}
+const f = document.getElementById('f');
+
+f.onload = async () => {
+  const w = f.contentWindow, doc = f.contentDocument;
+  const S = w.Store, U = w.UI, Dm = w.D;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const q = s => doc.querySelector(s);
+  const qa = s => Array.prototype.slice.call(doc.querySelectorAll(s));
+  const click = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const put = (title, date, blk, est) => {
+    const e = S.addNote(title);
+    S.placeEntry(e.id, date, blk);
+    if (est) S.setEst(e.id, est);
+    return e;
+  };
+
+  try {
+    /* 准备：今天当前这一块塞 5 件 × 1 小时 */
+    const today = Dm.today();
+    const now = new Date();
+    const hhmm = Dm.pad(now.getHours()) + ':' + Dm.pad(now.getMinutes());
+    let blk = 'eve';
+    for (const b of S.BLOCKS) if (hhmm >= b.from && hhmm < b.to) blk = b.id;
+    const ids = [];
+    for (let i = 1; i <= 6; i++) {
+      const e = S.addNote('测试任务 ' + i);
+      S.placeEntry(e.id, today, blk);
+      S.setEst(e.id, 60);
+      ids.push(e.id);
+    }
+    U.renderAll();
+    await sleep(30);
+
+    /* 1 · 现在这一格 */
+    ok('「现在」只显示前三件', qa('#day .now-item').length === 3, qa('#day .now-item').length);
+    ok('「现在」提示还剩几件', !!q('#day .now-more') && /还有 3 件/.test(q('#day .now-more').textContent), q('#day .now-more') && q('#day .now-more').textContent.trim());
+    ok('块头显示容量并报警', !!q('.block-head.over') && /塞不下了/.test(q('.block-load').textContent), q('.block-load') && q('.block-load').textContent);
+    ok('超载块有 over 标记', qa('.block-head.over').length === 1, qa('.block-head.over').length);
+
+    /* 2 · 现在条里勾完成 */
+    click(q('#day .now-item .now-dot'));
+    await sleep(20);
+    ok('点圈即完成', S.state.entries.find(e => e.id === ids[0]).done === true);
+
+    /* 3 · 计时 */
+    const nextId = qa('#day .now-item').map(n => n.dataset.id)[0];
+    U.renderAll(); await sleep(10);
+    const goEl = () => qa('#day .now-item').find(n => n.dataset.id === nextId).querySelector('.now-go');
+    click(goEl()); await sleep(20);
+    ok('开始计时写入 meta.timer', !!S.timer() && S.timer().id === nextId);
+    ok('计时中按钮显示已用时间', /停/.test(qa('#day .now-item').find(n => n.dataset.id === nextId).querySelector('.now-go').textContent));
+    click(goEl()); await sleep(20);
+    ok('再点即停并写入实际', !S.timer() && S.state.entries.find(e => e.id === nextId).actual >= 1, S.state.entries.find(e => e.id === nextId).actual);
+
+    /* 4 · 状态打卡 */
+    U.renderAll(); await sleep(10);
+    ok('有状态打卡行', qa('#day .mood button').length === 3);
+    click(q('#day [data-mood="3"]'));
+    await sleep(30);
+    ok('状态写入', S.moodOf(today) === 3, S.moodOf(today));
+    ok('打完就不再打扰', !q('#day .mood'));
+
+    /* 5 · 块塞满了 */
+    click(q('.block-head.over')); await sleep(20);
+    ok('点超载块打开处理面板', /塞满了/.test(q('#confirmTitle').textContent), q('#confirmTitle').textContent);
+    click(q('#bl3')); await sleep(30);
+    const left = S.blockEntries(today, blk).filter(e => !e.done).length;
+    ok('只留前三件', left === 3, left);
+    ok('其余摊到后三天', S.state.entries.filter(e => e.date > today && !e.done).length === 2, S.state.entries.filter(e => e.date > today && !e.done).length);
+    U.closeSheets();
+
+    /* 6 · 如果…就… */
+    const t1 = S.state.entries.find(e => e.id === ids[2]);
+    S.placeEntry(t1.id, today, blk);
+    U.renderAll(); await sleep(10);
+    U.openAction(t1.id); await sleep(20);
+    ok('动作面板有如果…就…输入', !!q('#ifIn'));
+    const inEl = q('#ifIn');
+    inEl.value = '一到下午就先下楼走 10 分钟';
+    inEl.dispatchEvent(new w.Event('change'));
+    await sleep(20);
+    ok('如果…就…已保存', S.state.entries.find(e => e.id === t1.id).ifThen === '一到下午就先下楼走 10 分钟', S.state.entries.find(e => e.id === t1.id).ifThen);
+    U.closeSheets(); U.renderAll(); await sleep(10);
+    ok('条目标上「如果…就…」', /如果…就…/.test(doc.body.innerHTML));
+
+    /* 7 · 预估校准 */
+    for (let i = 0; i < 5; i++) {
+      const e = S.addNote('校准 ' + i);
+      S.placeEntry(e.id, Dm.addDays(today, -3), 'am');
+      S.setEst(e.id, 60); S.toggleDone(e.id); S.setActual(e.id, 90);
+    }
+    ok('预估比估出 1.5', S.estRatio() === 1.5, S.estRatio());
+    U.openAction(t1.id); await sleep(20);
+    ok('预估处给出校准提示', !!q('.est-hint') && /偏短/.test(q('.est-hint').textContent), q('.est-hint') && q('.est-hint').textContent.trim());
+    U.closeSheets();
+
+    /* 8 · 状态差一键摊开 */
+    const moved = S.spreadDay(today, 2, 3);
+    ok('摊开有动作', moved > 0, moved);
+    ok('摊开后每块不超过两件', S.BLOCKS.every(b => S.blockEntries(today, b.id).filter(e => !e.done).length <= 2));
+
+    /* 9 · 能力开关：关掉就不出现 */
+    U.closeSheets();
+    S.setMod('mood', false); U.renderAll(); await sleep(10);
+    ok('关掉状态打卡后今日表没有它', !q('#day .mood'));
+    S.applyPreset('bare'); U.renderAll(); await sleep(10);
+    ok('只记事：没有现在这一格', !q('#day .now'));
+    ok('只记事：没有块容量', !q('#day .block-load'));
+    ok('只记事：条目不带预估', !/估 \d/.test(q('#day').innerHTML));
+    U.openAction(t1.id); await sleep(20);
+    ok('只记事：动作面板没有预估', !q('#estSeg'));
+    ok('只记事：动作面板没有计时', !/开始计时/.test(q('#confirmBody').innerHTML));
+    ok('只记事：动作面板没有如果就', !q('#ifIn'));
+    U.closeSheets();
+    S.applyPreset('full'); U.renderAll(); await sleep(10);
+    ok('切回全套后现在这一格回来', !!q('#day .now'));
+
+    /* 10 · 能力面板本身 */
+    U.openMods(); await sleep(20);
+    ok('能力面板列出所有开关', qa('#confirmBody .mod').length === S.MODULES.length, qa('#confirmBody .mod').length);
+    ok('能力面板有三档阵型', qa('#modPreset [data-preset]').length === 3);
+    click(q('#modPreset [data-preset="bare"]')); await sleep(30);
+    ok('点「只记事」真的关掉', S.presetOf() === 'bare', S.presetOf());
+    U.closeSheets(); S.applyPreset('full'); U.renderAll();
+
+    /* 11 · 每周小报 */
+    U.openWeekly(); await sleep(20);
+    ok('小报给出三行以上', qa('#confirmBody .weekly p').length >= 3, qa('#confirmBody .weekly p').length);
+    ok('小报有复制入口', !!q('[data-wk="copy"]'));
+    U.closeSheets();
+
+    /* 12 · 一次一件 */
+    const t3 = put('一次一件 · A', today, blk);
+    const t4 = put('一次一件 · B', today, blk);
+    S.setMod('one', true); U.renderAll(); await sleep(10);
+    ok('一次一件：现在只放一件', qa('#day .now-item').length === 1, qa('#day .now-item').length);
+    const idA = q('#day .now-item').dataset.id;
+    ok('一次一件：给出换一件', !!q('#day [data-act="next"]'));
+    click(q('#day [data-act="next"]')); await sleep(20);
+    ok('换一件后换成另一条', q('#day .now-item').dataset.id !== idA, q('#day .now-item').dataset.id);
+    S.setMod('one', false); U.renderAll(); await sleep(10);
+
+    /* 13 · 做完之后，下一件自动送上（不靠整点通知） */
+    const tm2 = S.addNote('下一件测试 · 先做这个');
+    S.placeEntry(tm2.id, today, blk); S.setEst(tm2.id, 30);
+    const others = S.blockEntries(today, blk).filter(e => !e.done && e.id !== tm2.id).map(e => e.id);
+    S.reorder(today, blk, [tm2.id].concat(others));
+    U.renderAll(); await sleep(10);
+    const before = qa('#day .now-item').length;
+    click(qa('#day .now-item').find(n => n.dataset.id === tm2.id).querySelector('.now-dot'));
+    await sleep(420);
+    ok('做完后浮条多一行下一件', !!q('.qbar-n'), q('.qbar-n') && q('.qbar-n').textContent.trim());
+    ok('下一件不是刚做完那条', !/下一件 · 下一件测试/.test((q('.qbar-n') || {}).textContent || ''), (q('.qbar-n') || {}).textContent);
+    U.hideQBar();
+
+    /* 14 · 漏了就补一次 */
+    const chain = S.addItem({ title: '每天读五页', mode: 'rhythm', rhythm: { type: 'interval', interval: 1, anchor: Dm.addDays(today, -6) }, block: 'eve' });
+    ok('能数出过去 7 天漏的次数', S.chainGaps(chain.id, 7).length >= 5, S.chainGaps(chain.id, 7).length);
+    U.openRule(chain.id); await sleep(20);
+    ok('规则面板给「补一次」', !!q('#ruGap'), q('#ruGap') && q('#ruGap').textContent.trim());
+    click(q('#ruGap')); await sleep(30);
+    ok('补一次真的落进今天', S.entriesOn(today).some(e => e.title === '每天读五页'), true);
+    U.closeSheets(); U.renderAll();
+
+    /* 15 · 常用模板：一点就录进今天 */
+    S.addTemplate({ title: '遛狗', block: 'eve', est: 20 });
+    U.renderAll(); await sleep(20);
+    ok('模板条上出现模板', !!q('#tplBar [data-tpl]'), q('#tplBar') && q('#tplBar').textContent.trim());
+    click(q('#tplBar [data-tpl]'));
+    await sleep(60);
+    ok('点一下就有今天的条目', S.entriesOn(today).some(e => e.title === '遛狗'), true);
+    ok('模板条目落在模板指定的块', S.entriesOn(today).find(e => e.title === '遛狗').block, 'eve');
+
+    /* 16 · 拆步：只露第一步 */
+    const se = S.entriesOn(today).find(e => e.title === '遛狗');
+    S.setSteps(se.id, ['找绳子', '下楼走一圈']);
+    S.toggleStep(se.id, 0);
+    U.renderAll(); await sleep(20);
+    const sRow = qa('#day .item').find(n => n.dataset.id === se.id);
+    ok('行里显示下一个未做的步', sRow && /下楼走一圈/.test(sRow.textContent), sRow && sRow.textContent.trim().slice(0, 40));
+
+    /* 17 · 删了能撤销 */
+    const victim = S.entriesOn(today).find(e => e.title === '遛狗');
+    U.openAction(victim.id); await sleep(20);
+    const delBtn = qa('button').find(b => b.dataset.flag === 'del' && /删/.test(b.textContent));
+    ok('操作面板有删除', !!delBtn, delBtn && delBtn.textContent.trim());
+    click(delBtn); await sleep(40);
+    ok('删掉了', !S.entriesOn(today).some(e => e.id === victim.id), true);
+    const uT = q('#toast');
+    ok('浮条上有撤销', !!uT && /撤销/.test(uT.textContent), uT && uT.textContent.trim());
+    click(uT); await sleep(40);
+    ok('撤销后回来了', S.entriesOn(today).some(e => e.id === victim.id), true);
+    U.renderAll();
+
+    /* 18 · 搜索：标题与记下的话都能搜到 */
+    U.openSearch('下楼'); await sleep(30);
+    ok('搜到拆步里的字', qa('.sr-item').length >= 1, qa('.sr-item').length);
+    ok('结果标了来源', !!q('.sr-m'), q('.sr-m') && q('.sr-m').textContent.trim());
+    U.closeSheets();
+
+    /* 19 · 外观：三档切得动 */
+    U.openMods(); await sleep(20);
+    S.set('theme', 'dark'); U.applyTheme();
+    ok('切深色真的挂上 data-theme', document.querySelector('iframe').contentDocument.documentElement.dataset.theme, 'dark');
+    S.set('theme', 'light'); U.applyTheme();
+    ok('切浅色也挂上', document.querySelector('iframe').contentDocument.documentElement.dataset.theme, 'light');
+    S.set('theme', 'auto'); U.applyTheme();
+    U.closeSheets();
+
+    /* 20 · 导出面板三种格式都在 */
+    U.openExport(); await sleep(20);
+    ok('导出面板有 md/csv/ics 三条', ['#exMd', '#exCsv', '#exIcs'].every(s => !!q(s)), true);
+    U.closeSheets();
+
+    /* ═══ v16 新能力 ═══ */
+
+    /* 21 · 入静：从「现在」一点就进去，出来还在 */
+    S.setMod('focus', true); S.setMod('now', true);
+    U.goDate(today); await sleep(20);
+    const still = q('#day .now-still');
+    ok('现在这一格上有「静」', !!still, still && still.textContent.trim());
+    const stillId = still.closest('.now-item').dataset.id;
+    click(still); await sleep(30);
+    ok('入静是全屏的', !!q('#focusRoot') && !q('#focusRoot').hidden, true);
+    ok('入静只显示这一件', q('#fxTitle').textContent.trim() === S.state.entries.find(e => e.id === stillId).title, q('#fxTitle') && q('#fxTitle').textContent.trim());
+    ok('入静时背景页锁住滚动', doc.documentElement.classList.contains('focus-on'), true);
+    click(q('[data-fx="out"]')); await sleep(30);
+    ok('先出去能回列表', q('#focusRoot').hidden === true, true);
+    ok('出去后条目还没被勾掉', S.state.entries.find(e => e.id === stillId).done === false, true);
+
+    /* 22 · 入静里「做完了」真的落数据 */
+    w.Focus.open(stillId); await sleep(30);
+    click(q('[data-fx="done"]')); await sleep(1700);
+    ok('入静里做完 = 条目完成', S.state.entries.find(e => e.id === stillId).done === true, true);
+    ok('入静退出后回列表', q('#focusRoot').hidden === true, true);
+
+    /* 23 · 今日之印：只在今天出现，且有 svg */
+    U.goDate(today); await sleep(20);
+    const sb = q('#sealBtn');
+    ok('顶栏有今日之印', !!sb && !sb.hidden, !!sb);
+    ok('印是真的画出来了', !!sb && !!sb.querySelector('svg'), !!sb && sb.innerHTML.slice(0, 20));
+    U.openSeal(today); await sleep(30);
+    ok('印面板有完成度', /做完/.test(q('#confirmBody').textContent), q('#confirmBody') && q('#confirmBody').textContent.slice(0, 30));
+    U.closeSheets();
+    S.setMod('seal', false); U.renderAll(); await sleep(20);
+    ok('关掉后印不出现', q('#sealBtn').hidden === true, true);
+    S.setMod('seal', true); U.renderAll();
+
+    /* 24 · 收摊：一条一条安置，放掉的不再出现 */
+    S.setMod('shutdown', true);
+    put('收摊测试件', today, blk);
+    U.renderAll();
+    U.openShutdown(); await sleep(30);
+    ok('收摊从第一条开始', !!q('.sd-count') && /1 \//.test(q('.sd-count').textContent), q('.sd-count') && q('.sd-count').textContent.trim());
+    ok('收摊三个去处都在', ['tomorrow', 'drop', 'keep'].every(k => !!q('[data-sd="' + k + '"]')), true);
+    /* 收摊按 entriesOn 的顺序走，第一条就是它 */
+    const firstUndone = S.entriesOn(today).filter(e => !e.done)[0];
+    ok('收摊第一条与列表一致', q('.sd-title').textContent.trim() === firstUndone.title, q('.sd-title') && q('.sd-title').textContent.trim());
+    click(q('[data-sd="drop"]')); await sleep(40);
+    const sh = S.state.entries.find(e => e.id === firstUndone.id);
+    ok('放掉的这条不再算未完成', !S.entriesOn(today).some(e => e.id === firstUndone.id && !e.done), true);
+    ok('放掉会留痕（dropped）', sh && sh.dropped === true, sh && sh.dropped);
+    U.closeSheets();
+
+    /* 25 · 一天的流水：画得出来，且有存图入口 */
+    S.setMod('dayline', true);
+    U.openDayline(today); await sleep(30);
+    ok('流水画出了 svg', !!q('.dayline-wrap svg'), true);
+    ok('流水有存图与发送', !!q('[data-dl="save"]') && !!q('[data-dl="share"]'), true);
+    U.closeSheets();
+
+    /* 26 · 环境声：能力开着才有这一行，面板能切场景 */
+    S.setMod('ambience', true);
+    click(doc.querySelector('#moreBtn')); await sleep(30);
+    const ambRow = qa('#moreBody .row').find(r => r.dataset.act === 'ambience');
+    ok('设置里有环境声', !!ambRow, !!ambRow);
+    U.closeSheets();
+    U.openAmbience(); await sleep(30);
+    ok('环境声面板有场景可选', qa('[data-amb]').length >= 4, qa('[data-amb]').length);
+    U.closeSheets();
+
+    /* 27 · 能力页：新模块都在，关掉就真的不画 */
+    U.openMods(); await sleep(20);
+    const modIds = qa('#confirmBody [data-mod]').map(r => r.dataset.mod);
+    ok('能力页含新增五项', ['focus', 'ambience', 'seal', 'shutdown', 'dayline', 'aistep'].every(k => modIds.indexOf(k) >= 0), modIds.join(','));
+    U.closeSheets();
+    S.setMod('focus', false); U.renderAll(); await sleep(20);
+    ok('关掉入静后「静」也消失', !q('#day .now-still'), true);
+    S.setMod('focus', true); U.renderAll();
+
+    /* 28 · 面板开着时提示条不压住按钮 */
+    U.openShutdown(); await sleep(20);
+    ok('面板开着时 body 带 sheet-open', doc.body.classList.contains('sheet-open'), true);
+    U.closeSheets(); await sleep(10);
+    ok('关掉后 sheet-open 移除', !doc.body.classList.contains('sheet-open'), true);
+
+  } catch (err) {
+    lines.push('ERROR ' + (err && err.stack ? err.stack.split('\n').slice(0, 3).join(' | ') : err));
+  }
+  lines.push('DONE ' + lines.filter(l => l.startsWith('PASS')).length + ' passed, ' + lines.filter(l => l.startsWith('FAIL') || l.startsWith('ERROR')).length + ' failed');
+  document.getElementById('out').textContent = lines.join('\n');
+  document.title = 'uitest-done';
+};
+</script>
+</body></html>

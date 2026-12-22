@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>uitest-done</title>
+<style>
+  html,body{margin:0;background:#fff;font:12px/1.5 ui-monospace,monospace}
+  #out{white-space:pre-wrap;padding:8px}
+  #f{width:412px;height:920px;border:0;display:block;position:absolute;left:-9999px}
+</style></head>
+<body>
+<pre id="out">PASS 「现在」只显示前三件 → 3
+PASS 「现在」提示还剩几件 → 还有 3 件，不着急就先放着
+PASS 块头显示容量并报警 → 塞不下了 · 6 时
+PASS 超载块有 over 标记 → 1
+PASS 点圈即完成
+PASS 开始计时写入 meta.timer
+PASS 计时中按钮显示已用时间
+PASS 再点即停并写入实际 → 1
+PASS 有状态打卡行
+PASS 状态写入 → 3
+PASS 打完就不再打扰
+PASS 点超载块打开处理面板 → 晚上这块塞满了
+PASS 只留前三件 → 3
+PASS 其余摊到后三天 → 2
+PASS 动作面板有如果…就…输入
+PASS 如果…就…已保存 → 一到下午就先下楼走 10 分钟
+PASS 条目标上「如果…就…」
+PASS 预估比估出 1.5 → 1.5
+PASS 预估处给出校准提示 → 你最近估得偏短：实际一般是预估的 1.5 倍
+PASS 摊开有动作 → 1
+PASS 摊开后每块不超过两件
+PASS 关掉状态打卡后今日表没有它
+PASS 只记事：没有现在这一格
+PASS 只记事：没有块容量
+PASS 只记事：条目不带预估
+PASS 只记事：动作面板没有预估
+PASS 只记事：动作面板没有计时
+PASS 只记事：动作面板没有如果就
+PASS 切回全套后现在这一格回来
+PASS 能力面板列出所有开关 → 13
+PASS 能力面板有三档阵型
+PASS 点「只记事」真的关掉 → bare
+PASS 小报给出三行以上 → 5
+PASS 小报有复制入口
+PASS 一次一件：现在只放一件 → 1
+PASS 一次一件：给出换一件
+PASS 换一件后换成另一条 → mxyjg9v1xjz00b
+PASS 做完后浮条多一行下一件 → 下一件 · 测试任务 2 开始
+PASS 下一件不是刚做完那条 → 下一件 · 测试任务 2 开始
+PASS 能数出过去 7 天漏的次数 → 6
+PASS 规则面板给「补一次」 → 过去 7 天漏了 6 次 · 把 12/16 那次补到今天
+PASS 补一次真的落进今天 → true
+DONE 42 passed, 0 failed</pre>
+<iframe id="f" src="/index.html"></iframe>
+<script>
+const lines = [];
+function ok(name, cond, extra) {
+  lines.push((cond ? 'PASS ' : 'FAIL ') + name + (extra === undefined ? '' : ' → ' + extra));
+  document.getElementById('out').textContent = lines.join('\n');
+}
+const f = document.getElementById('f');
+
+f.onload = async () => {
+  const w = f.contentWindow, doc = f.contentDocument;
+  const S = w.Store, U = w.UI, Dm = w.D;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const q = s => doc.querySelector(s);
+  const qa = s => Array.prototype.slice.call(doc.querySelectorAll(s));
+  const click = el => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const put = (title, date, blk, est) => {
+    const e = S.addNote(title);
+    S.placeEntry(e.id, date, blk);
+    if (est) S.setEst(e.id, est);
+    return e;
+  };
+
+  try {
+    /* 准备：今天当前这一块塞 5 件 × 1 小时 */
+    const today = Dm.today();
+    const now = new Date();
+    const hhmm = Dm.pad(now.getHours()) + ':' + Dm.pad(now.getMinutes());
+    let blk = 'eve';
+    for (const b of S.BLOCKS) if (hhmm >= b.from && hhmm < b.to) blk = b.id;
+    const ids = [];
+    for (let i = 1; i <= 6; i++) {
+      const e = S.addNote('测试任务 ' + i);
+      S.placeEntry(e.id, today, blk);
+      S.setEst(e.id, 60);
+      ids.push(e.id);
+    }
+    U.renderAll();
+    await sleep(30);
+
+    /* 1 · 现在这一格 */
+    ok('「现在」只显示前三件', qa('#day .now-item').length === 3, qa('#day .now-item').length);
+    ok('「现在」提示还剩几件', !!q('#day .now-more') && /还有 3 件/.test(q('#day .now-more').textContent), q('#day .now-more') && q('#day .now-more').textContent.trim());
+    ok('块头显示容量并报警', !!q('.block-head.over') && /塞不下了/.test(q('.block-load').textContent), q('.block-load') && q('.block-load').textContent);
+    ok('超载块有 over 标记', qa('.block-head.over').length === 1, qa('.block-head.over').length);
+
+    /* 2 · 现在条里勾完成 */
+    click(q('#day .now-item .now-dot'));
+    await sleep(20);
+    ok('点圈即完成', S.state.entries.find(e => e.id === ids[0]).done === true);
+
+    /* 3 · 计时 */
+    const nextId = qa('#day .now-item').map(n => n.dataset.id)[0];
+    U.renderAll(); await sleep(10);
+    const goEl = () => qa('#day .now-item').find(n => n.dataset.id === nextId).querySelector('.now-go');
+    click(goEl()); await sleep(20);
+    ok('开始计时写入 meta.timer', !!S.timer() && S.timer().id === nextId);
+    ok('计时中按钮显示已用时间', /停/.test(qa('#day .now-item').find(n => n.dataset.id === nextId).querySelector('.now-go').textContent));
+    click(goEl()); await sleep(20);
+    ok('再点即停并写入实际', !S.timer() && S.state.entries.find(e => e.id === nextId).actual >= 1, S.state.entries.find(e => e.id === nextId).actual);
+
+    /* 4 · 状态打卡 */
+    U.renderAll(); await sleep(10);
+    ok('有状态打卡行', qa('#day .mood button').length === 3);
+    click(q('#day [data-mood="3"]'));
+    await sleep(30);
+    ok('状态写入', S.moodOf(today) === 3, S.moodOf(today));
+    ok('打完就不再打扰', !q('#day .mood'));
+
+    /* 5 · 块塞满了 */
+    click(q('.block-head.over')); await sleep(20);
+    ok('点超载块打开处理面板', /塞满了/.test(q('#confirmTitle').textContent), q('#confirmTitle').textContent);
+    click(q('#bl3')); await sleep(30);
+    const left = S.blockEntries(today, blk).filter(e => !e.done).length;
+    ok('只留前三件', left === 3, left);
+    ok('其余摊到后三天', S.state.entries.filter(e => e.date > today && !e.done).length === 2, S.state.entries.filter(e => e.date > today && !e.done).length);
+    U.closeSheets();
+
+    /* 6 · 如果…就… */
+    const t1 = S.state.entries.find(e => e.id === ids[2]);
+    S.placeEntry(t1.id, today, blk);
+    U.renderAll(); await sleep(10);
+    U.openAction(t1.id); await sleep(20);
+    ok('动作面板有如果…就…输入', !!q('#ifIn'));
+    const inEl = q('#ifIn');
+    inEl.value = '一到下午就先下楼走 10 分钟';
+    inEl.dispatchEvent(new w.Event('change'));
+    await sleep(20);
+    ok('如果…就…已保存', S.state.entries.find(e => e.id === t1.id).ifThen === '一到下午就先下楼走 10 分钟', S.state.entries.find(e => e.id === t1.id).ifThen);
+    U.closeSheets(); U.renderAll(); await sleep(10);
+    ok('条目标上「如果…就…」', /如果…就…/.test(doc.body.innerHTML));
+
+    /* 7 · 预估校准 */
+    for (let i = 0; i < 5; i++) {
+      const e = S.addNote('校准 ' + i);
+      S.placeEntry(e.id, Dm.addDays(today, -3), 'am');
+      S.setEst(e.id, 60); S.toggleDone(e.id); S.setActual(e.id, 90);
+    }
+    ok('预估比估出 1.5', S.estRatio() === 1.5, S.estRatio());
+    U.openAction(t1.id); await sleep(20);
+    ok('预估处给出校准提示', !!q('.est-hint') && /偏短/.test(q('.est-hint').textContent), q('.est-hint') && q('.est-hint').textContent.trim());
+    U.closeSheets();
+
+    /* 8 · 状态差一键摊开 */
+    const moved = S.spreadDay(today, 2, 3);
+    ok('摊开有动作', moved > 0, moved);
+    ok('摊开后每块不超过两件', S.BLOCKS.every(b => S.blockEntries(today, b.id).filter(e => !e.done).length <= 2));
+
+    /* 9 · 能力开关：关掉就不出现 */
+    U.closeSheets();
+    S.setMod('mood', false); U.renderAll(); await sleep(10);
+    ok('关掉状态打卡后今日表没有它', !q('#day .mood'));
+    S.applyPreset('bare'); U.renderAll(); await sleep(10);
+    ok('只记事：没有现在这一格', !q('#day .now'));
+    ok('只记事：没有块容量', !q('#day .block-load'));
+    ok('只记事：条目不带预估', !/估 \d/.test(q('#day').innerHTML));
+    U.openAction(t1.id); await sleep(20);
+    ok('只记事：动作面板没有预估', !q('#estSeg'));
+    ok('只记事：动作面板没有计时', !/开始计时/.test(q('#confirmBody').innerHTML));
+    ok('只记事：动作面板没有如果就', !q('#ifIn'));
+    U.closeSheets();
+    S.applyPreset('full'); U.renderAll(); await sleep(10);
+    ok('切回全套后现在这一格回来', !!q('#day .now'));
+
+    /* 10 · 能力面板本身 */
+    U.openMods(); await sleep(20);
+    ok('能力面板列出所有开关', qa('#confirmBody .mod').length === S.MODULES.length, qa('#confirmBody .mod').length);
+    ok('能力面板有三档阵型', qa('#modPreset [data-preset]').length === 3);
+    click(q('#modPreset [data-preset="bare"]')); await sleep(30);
+    ok('点「只记事」真的关掉', S.presetOf() === 'bare', S.presetOf());
+    U.closeSheets(); S.applyPreset('full'); U.renderAll();
+
+    /* 11 · 每周小报 */
+    U.openWeekly(); await sleep(20);
+    ok('小报给出三行以上', qa('#confirmBody .weekly p').length >= 3, qa('#confirmBody .weekly p').length);
+    ok('小报有复制入口', !!q('[data-wk="copy"]'));
+    U.closeSheets();
+
+    /* 12 · 一次一件 */
+    const t3 = put('一次一件 · A', today, blk);
+    const t4 = put('一次一件 · B', today, blk);
+    S.setMod('one', true); U.renderAll(); await sleep(10);
+    ok('一次一件：现在只放一件', qa('#day .now-item').length === 1, qa('#day .now-item').length);
+    const idA = q('#day .now-item').dataset.id;
+    ok('一次一件：给出换一件', !!q('#day [data-act="next"]'));
+    click(q('#day [data-act="next"]')); await sleep(20);
+    ok('换一件后换成另一条', q('#day .now-item').dataset.id !== idA, q('#day .now-item').dataset.id);
+    S.setMod('one', false); U.renderAll(); await sleep(10);
+
+    /* 13 · 做完之后，下一件自动送上（不靠整点通知） */
+    const tm2 = S.addNote('下一件测试 · 先做这个');
+    S.placeEntry(tm2.id, today, blk); S.setEst(tm2.id, 30);
+    const others = S.blockEntries(today, blk).filter(e => !e.done && e.id !== tm2.id).map(e => e.id);
+    S.reorder(today, blk, [tm2.id].concat(others));
+    U.renderAll(); await sleep(10);
+    const before = qa('#day .now-item').length;
+    click(qa('#day .now-item').find(n => n.dataset.id === tm2.id).querySelector('.now-dot'));
+    await sleep(420);
+    ok('做完后浮条多一行下一件', !!q('.qbar-n'), q('.qbar-n') && q('.qbar-n').textContent.trim());
+    ok('下一件不是刚做完那条', !/下一件 · 下一件测试/.test((q('.qbar-n') || {}).textContent || ''), (q('.qbar-n') || {}).textContent);
+    U.hideQBar();
+
+    /* 14 · 漏了就补一次 */
+    const chain = S.addItem({ title: '每天读五页', mode: 'rhythm', rhythm: { type: 'interval', interval: 1, anchor: Dm.addDays(today, -6) }, block: 'eve' });
+    ok('能数出过去 7 天漏的次数', S.chainGaps(chain.id, 7).length >= 5, S.chainGaps(chain.id, 7).length);
+    U.openRule(chain.id); await sleep(20);
+    ok('规则面板给「补一次」', !!q('#ruGap'), q('#ruGap') && q('#ruGap').textContent.trim());
+    click(q('#ruGap')); await sleep(30);
+    ok('补一次真的落进今天', S.entriesOn(today).some(e => e.title === '每天读五页'), true);
+    U.closeSheets(); U.renderAll();
+
+  } catch (err) {
+    lines.push('ERROR ' + (err && err.stack ? err.stack.split('\n').slice(0, 3).join(' | ') : err));
+  }
+  lines.push('DONE ' + lines.filter(l => l.startsWith('PASS')).length + ' passed, ' + lines.filter(l => l.startsWith('FAIL') || l.startsWith('ERROR')).length + ' failed');
+  document.getElementById('out').textContent = lines.join('\n');
+  document.title = 'uitest-done';
+};
+</script>
+
+</body></html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>声音引擎自测</title>
+<style>
+  :root { --paper:#FAF8F3; --ink:#22201C; --sub:#6B655C; --line:#E4DED2; --red:#B23A2F; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:var(--paper); color:var(--ink);
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; line-height:1.6; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  p.sub { color:var(--sub); font-size:13px; margin:0 0 20px; }
+  section { border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; background:#FFFDF9; }
+  h2 { font-size:14px; margin:0 0 12px; color:var(--sub); font-weight:600; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  button { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px;
+    padding:8px 14px; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--sub); }
+  button.primary { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  button.danger { color:var(--red); border-color:var(--red); }
+  select { padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:13px; }
+  input[type=range] { width:180px; }
+  label { font-size:13px; color:var(--sub); }
+  pre#out { background:#22201C; color:#EDE7DA; border-radius:10px; padding:14px; font-size:12.5px;
+    white-space:pre-wrap; word-break:break-word; min-height:60px; }
+  .hint { font-size:12px; color:var(--sub); margin-top:8px; }
+</style>
+</head>
+<body>
+
+<h1>变奏 · 声音引擎自测</h1>
+<p class="sub">离线合成，不加载任何音频文件。点任意按钮前会先完成 AudioContext 解锁。</p>
+
+<section>
+  <h2>环境场景</h2>
+  <div id="sceneBtns" class="row"></div>
+</section>
+
+<section>
+  <h2>主音量</h2>
+  <div class="row">
+    <label>音量</label>
+    <input type="range" id="vol" min="0" max="100" value="80" />
+    <span id="volVal" class="hint">80%</span>
+  </div>
+</section>
+
+<section>
+  <h2>提示音</h2>
+  <div class="row">
+    <label>音色</label>
+    <select id="toneSel"></select>
+  </div>
+  <div class="row" id="cueBtns"></div>
+</section>
+
+<section>
+  <h2>呼吸脉冲</h2>
+  <div class="row">
+    <label><input type="checkbox" id="breathChk" /> 开启（4 秒吸 / 6 秒呼，10 秒循环）</label>
+  </div>
+</section>
+
+<section>
+  <h2>资源</h2>
+  <div class="row">
+    <button id="stopBtn">停止全部场景</button>
+    <button id="disposeBtn" class="danger">释放资源（dispose）</button>
+    <button id="reinitBtn" class="primary">重新 init</button>
+  </div>
+</section>
+
+<section>
+  <h2>自动化检查</h2>
+  <div class="row">
+    <button id="runBtn" class="primary">跑检查</button>
+    <span id="summary" class="hint"></span>
+  </div>
+  <pre id="out">尚未运行检查。</pre>
+</section>
+
+<script src="../js/sound.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var out = document.getElementById('out');
+  var summary = document.getElementById('summary');
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  /* 等待上下文进入 running（最长 1.5 秒） */
+  function waitRunning() {
+    return new Promise(function (res) {
+      var t0 = Date.now();
+      (function poll() {
+        if (Sound._state() === 'running' || Date.now() - t0 > 1500) return res();
+        setTimeout(poll, 60);
+      })();
+    });
+  }
+  /* 等待主增益结算到目标（最长 0.3 秒） */
+  function waitGain(below) {
+    return new Promise(function (res) {
+      var t0 = Date.now();
+      (function poll() {
+        var g = Sound._masterGain();
+        var ok = below ? g < 0.01 : Math.abs(g - 1) < 0.02;
+        if (ok || Date.now() - t0 > 300) return res();
+        setTimeout(poll, 60);
+      })();
+    });
+  }
+
+  /* ── 场景按钮 ── */
+  var sceneBox = document.getElementById('sceneBtns');
+  Sound.scenes.forEach(function (s) {
+    var b1 = document.createElement('button');
+    b1.textContent = s.name;
+    b1.title = s.desc;
+    b1.onclick = function () { Sound.init(); Sound.setScene(s.id); };
+    var b2 = document.createElement('button');
+    b2.textContent = '试听 3 秒';
+    b2.onclick = function () { Sound.init(); Sound.preview(s.id); };
+    sceneBox.appendChild(b1);
+    sceneBox.appendChild(b2);
+    sceneBox.appendChild(document.createTextNode(' '));
+  });
+
+  /* ── 音量 ── */
+  var vol = document.getElementById('vol');
+  var volVal = document.getElementById('volVal');
+  vol.oninput = function () {
+    Sound.init();
+    var v = Number(vol.value) / 100;
+    Sound.setVolume(v);
+    volVal.textContent = vol.value + '%';
+  };
+
+  /* ── 音色 + cue ── */
+  var toneSel = document.getElementById('toneSel');
+  Sound.tones.forEach(function (t) {
+    var o = document.createElement('option');
+    o.value = t; o.textContent = t;
+    toneSel.appendChild(o);
+  });
+  toneSel.onchange = function () { Sound.init(); Sound.setTone(toneSel.value); };
+
+  var cueBox = document.getElementById('cueBtns');
+  ['done', 'next', 'start', 'tick', 'soft'].forEach(function (k) {
+    var b = document.createElement('button');
+    b.textContent = k;
+    b.onclick = function () { Sound.init(); Sound.setTone(toneSel.value); Sound.cue(k); };
+    cueBox.appendChild(b);
+  });
+
+  /* ── 呼吸 ── */
+  var breathChk = document.getElementById('breathChk');
+  breathChk.onchange = function () { Sound.init(); Sound.breath(breathChk.checked); };
+
+  /* ── 资源 ── */
+  document.getElementById('stopBtn').onclick = function () { Sound.init(); Sound.stop(); };
+  document.getElementById('disposeBtn').onclick = function () { Sound.dispose(); breathChk.checked = false; };
+  document.getElementById('reinitBtn').onclick = function () { Sound.init(); };
+
+  /* ── 自动化检查 ── */
+  async function runChecks() {
+    var res = [];
+    function check(name, ok, detail) {
+      res.push({ name: name, ok: !!ok, detail: detail || '' });
+    }
+
+    /* ① 一次用户手势 init 后 Sound.ok 为 true */
+    try { Sound.init(); } catch (e) { check('init 不抛异常', false, String(e)); }
+    check('Sound.ok 为 true', Sound.ok === true, 'ok=' + Sound.ok);
+    try { await Sound._resume(); } catch (e) { /* 静默 */ }
+    await sleep(100);
+
+    /* ② scenes 长度 ≥5 且 id 不重复 */
+    check('scenes 长度 ≥ 5', Sound.scenes.length >= 5, 'len=' + Sound.scenes.length);
+    var ids = Sound.scenes.map(function (s) { return s.id; });
+    check('scenes id 不重复', new Set(ids).size === ids.length, ids.join(','));
+
+    /* ③ 每个场景切换后 ctx.state === 'running' 且至少 1 个活跃节点 */
+    for (var i = 0; i < Sound.scenes.length; i++) {
+      var id = Sound.scenes[i].id;
+      Sound.setScene(id);
+      await waitRunning();
+      await sleep(120);
+      check('场景 ' + id + ' 上下文 running', Sound._state() === 'running', 'state=' + Sound._state());
+      check('场景 ' + id + ' 有活跃节点', Sound._activeCount() >= 1, 'nodes=' + Sound._activeCount());
+    }
+
+    /* ④ 音量 0 主增益接近 0，音量 1 接近 1 */
+    Sound.setVolume(0);
+    await waitGain(true);
+    check('音量 0 主增益 ≈ 0', Sound._masterGain() < 0.01, 'g=' + Sound._masterGain().toFixed(4));
+    Sound.setVolume(1);
+    await waitGain(false);
+    check('音量 1 主增益 ≈ 1', Math.abs(Sound._masterGain() - 1) < 0.02, 'g=' + Sound._masterGain().toFixed(4));
+
+    /* ⑤ 连续 20 次快速 setScene 不抛异常 */
+    var errs = 0;
+    for (var k = 0; k < 20; k++) {
+      try { Sound.setScene(Sound.scenes[k % Sound.scenes.length].id); }
+      catch (e) { errs++; }
+    }
+    await sleep(100);
+    check('20 次快速切换无异常', errs === 0, 'errs=' + errs);
+
+    /* ⑥ dispose 后 context closed，或所有方法调用都不抛错 */
+    Sound.dispose();
+    var closed = Sound._state() === 'closed';
+    check('dispose 后 context closed', closed, 'state=' + Sound._state());
+    var afterErrs = 0;
+    try {
+      Sound.setScene('rain');
+      Sound.cue('tick');
+      Sound.stop();
+      Sound.setVolume(0.5);
+      Sound.preview('rain');
+      Sound.breath(true);
+    } catch (e) { afterErrs++; }
+    check('dispose 后调用不抛错', afterErrs === 0, 'errs=' + afterErrs);
+
+    var passed = res.filter(function (r) { return r.ok; }).length;
+    var failed = res.length - passed;
+    summary.textContent = passed + ' passed, ' + failed + ' failed';
+    out.textContent = summary.textContent + '\n' + res.map(function (r) {
+      return (r.ok ? '✓' : '✗') + ' ' + r.name + (r.detail ? ' — ' + r.detail : '');
+    }).join('\n');
+    document.title = passed + ' passed, ' + failed + ' failed';
+    return { passed: passed, failed: failed };
+  }
+
+  document.getElementById('runBtn').onclick = function () { runChecks(); };
+
+  /* 带 ?check=1 时自动跑检查，方便 headless 读取 */
+  if (location.search.indexOf('check=1') >= 0) {
+    setTimeout(function () { runChecks(); }, 400);
+  }
+})();
+</script>
+</body>
+</html>
