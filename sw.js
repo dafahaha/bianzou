@@ -1,6 +1,6 @@
 /* 变奏 · Service Worker
    App Shell 预缓存，离线可用；/api 一律走网络 */
-const V = 'bianzou-v16-4';
+const V = 'bianzou-v16-8';
 const SHELL = [
   './',
   './index.html',
@@ -49,6 +49,8 @@ self.addEventListener('fetch', e => {
 
   const url = new URL(req.url);
   if (url.pathname.startsWith('/api/')) return; // 交给网络
+  /* 隧道地址是随时会变的东西，缓存了就会把壳指到死掉的域名上 */
+  if (/\/tunnel\.json$/.test(url.pathname)) return;
 
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(hit => {

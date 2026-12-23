@@ -15,8 +15,12 @@ const OWNER = 'dafahaha';
 const REPO = 'bianzou';
 const BRANCH = 'main';
 
-/* 不往线上传的东西：截图（几 MB，和网页无关）、会话审计留档 */
-const SKIP_DIR = new Set(['.git', 'node_modules', 'data', '.vscode', '.idea', 'screenshots', 'audit']);
+/* 不往线上传的东西：截图（几 MB，和网页无关）、会话审计留档、
+   下载下来的二进制（tools/bin 里的 cloudflared 有 56MB，
+   硬发上去 GitHub 会直接 401，看着像"token 坏了"，其实是太大） */
+const SKIP_DIR = new Set(['.git', 'node_modules', 'data', '.vscode', '.idea', 'screenshots', 'audit', 'bin']);
+const SKIP_PATH = ['tools/bin'];
+const MAX_BYTES = 5 * 1024 * 1024;
 const SKIP_FILE = new Set(['key.txt', '.DS_Store', 'Thumbs.db']);
 const SKIP_EXT = ['.log', '.tmp'];
 
@@ -26,10 +30,12 @@ function walk(dir, out) {
     const st = statSync(p);
     if (st.isDirectory()) {
       if (SKIP_DIR.has(name)) continue;
+      if (SKIP_PATH.includes(posix.join(...relative(ROOT, p).split(/[\\/]/)))) continue;
       walk(p, out);
     } else {
       if (SKIP_FILE.has(name)) continue;
       if (SKIP_EXT.some(e => name.endsWith(e))) continue;
+      if (st.size > MAX_BYTES) continue;
       out.push(p);
     }
   }
@@ -85,15 +91,30 @@ try {
 }
 
 const tree = [];
+/* 一次猛传几十个 blob，GitHub 会先给你几个 401/403（防刷），过一秒重试就好了 —— 
+   所以每个文件之间留一点间隔，失败就退避重试，别把整个发布断在中间。 */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function withRetry(fn, label) {
+  let last = null;
+  for (let i = 0; i < 5; i++) {
+    try { return await fn(); } catch (e) {
+      last = e;
+      if (e.status === 404 || e.status === 409 || e.status === 422) throw e;
+      await sleep(1200 * (i + 1));
+    }
+  }
+  throw new Error('传不上去：' + label + ' → ' + ((last && last.message) || last));
+}
 for (const f of files) {
   const rel = posix.join(...relative(ROOT, f).split(/[\\/]/));
   const buf = readFileSync(f);
-  const blob = await api('/repos/' + OWNER + '/' + REPO + '/git/blobs', 'POST', {
+  const blob = await withRetry(() => api('/repos/' + OWNER + '/' + REPO + '/git/blobs', 'POST', {
     content: buf.toString('base64'),
     encoding: 'base64'
-  });
+  }), rel);
   tree.push({ path: rel, mode: '100644', type: 'blob', sha: blob.sha });
   process.stdout.write('.');
+  await sleep(90);
 }
 console.log('\nblob 传完 ' + tree.length + ' 个');
 

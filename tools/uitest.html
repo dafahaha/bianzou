@@ -310,6 +310,21 @@ f.onload = async () => {
     U.closeSheets(); await sleep(10);
     ok('关掉后 sheet-open 移除', !doc.body.classList.contains('sheet-open'), true);
 
+    /* 21 · 一条一次性的事，能就地排成变奏（名字/块/预估都带过去，且不会出现两条） */
+    const once = S.addNote('每天喝八杯水');
+    S.placeEntry(once.id, today, 'am'); S.setEst(once.id, 30);
+    U.renderAll(); await sleep(10);
+    U.openAction(once.id); await sleep(20);
+    const rep = qa('button').find(b => b.dataset.repeat === '1');
+    ok('条目面板里能直接排成变奏', !!rep, rep && rep.textContent.trim());
+    click(rep); await sleep(300);
+    ok('编辑器带过来原来的名字', q('#rTitle') && q('#rTitle').value, '每天喝八杯水');
+    ok('编辑器带过来原来的块', q('#blockSeg .on') && q('#blockSeg .on').textContent.trim(), '上午');
+    click(q('#rSave')); await sleep(80);
+    ok('存下后进了节奏库', S.items().some(i => i.title === '每天喝八杯水'), true);
+    ok('今天不会因此变两条', S.entriesOn(today).filter(e => e.title === '每天喝八杯水').length, 1);
+    ok('新长出来的实例带上了预估', (S.entriesOn(today).find(e => e.title === '每天喝八杯水') || {}).est, 30);
+
   } catch (err) {
     lines.push('ERROR ' + (err && err.stack ? err.stack.split('\n').slice(0, 3).join(' | ') : err));
   }

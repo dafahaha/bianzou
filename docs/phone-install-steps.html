@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>变奏 · 装到手机主屏</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    width:1360px;padding:34px 40px 40px;background:#f6f3ec;
+    font-family:"Microsoft YaHei","PingFang SC",-apple-system,sans-serif;color:#2a2622;
+  }
+  .head{display:flex;align-items:baseline;gap:14px;margin-bottom:26px}
+  .head h1{font-size:30px;font-weight:600;letter-spacing:.02em}
+  .head span{font-size:15px;color:#8b8178}
+  .row{display:flex;gap:30px;align-items:flex-start}
+  .col{width:400px}
+  .phone{
+    position:relative;width:400px;height:760px;background:#fff;border-radius:34px;
+    border:9px solid #1b1a18;overflow:hidden;box-shadow:0 16px 40px rgba(60,50,40,.18);
+  }
+  .screen{position:absolute;inset:0;background:#fbf9f4;display:flex;flex-direction:column}
+  .caption{margin-top:16px;font-size:16.5px;line-height:1.65;color:#3a342d}
+  .caption b{display:block;font-size:19px;margin-bottom:5px;color:#1d1a17}
+  .caption em{font-style:normal;color:#a8563f;font-weight:600}
+
+  /* Chrome 顶栏 */
+  .chrome-top{height:62px;background:#fff;border-bottom:1px solid #e6e2d9;display:flex;align-items:center;padding:0 12px;gap:9px;flex:none}
+  .omni{flex:1;height:38px;border-radius:19px;background:#f1efe9;display:flex;align-items:center;padding:0 12px;font-size:12.5px;color:#5d554c;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .kebab{width:30px;text-align:center;font-size:22px;color:#40382f;line-height:1}
+  .mark{position:absolute;border:3px solid #d2543a;border-radius:10px;box-shadow:0 0 0 6px rgba(210,84,58,.14)}
+  .app-shot{flex:1;overflow:hidden;position:relative}
+  .app-shot img{width:100%;display:block}
+
+  /* 菜单：Chrome for Android 是从右上角展开的浮层 */
+  .menu-wrap{background:#fbf9f4;flex:1;position:relative;overflow:hidden}
+  .menu-wrap .bg{position:absolute;inset:0;overflow:hidden}
+  .menu-wrap .bg img{width:100%;display:block}
+  .menu-wrap .dim{position:absolute;inset:0;background:rgba(40,34,28,.20)}
+  .menu-sheet{position:absolute;right:10px;top:8px;width:250px;background:#fff;border-radius:14px;padding:8px 0;box-shadow:0 10px 30px rgba(0,0,0,.20)}
+  .mi{display:flex;align-items:center;gap:13px;padding:12px 16px;font-size:15px;color:#332e28}
+  .mi .ic{width:22px;text-align:center;font-size:17px;color:#6b6157}
+  .mi.hl{background:#fdf0ec}
+  .mi.hl .ic{color:#d2543a}
+  .mi.hl .t{color:#c04a31;font-weight:600}
+  .sep{height:1px;background:#eee9df;margin:6px 0}
+
+  /* 安装弹窗：底下压着已经打开的应用页面 */
+  .dialog-wrap{flex:1;position:relative;display:flex;align-items:center;justify-content:center;padding:22px;overflow:hidden}
+  .dialog-wrap .bg{position:absolute;inset:0;overflow:hidden}
+  .dialog-wrap .bg img{width:100%;display:block}
+  .dialog-wrap .dim{position:absolute;inset:0;background:rgba(30,26,22,.42)}
+  .dialog{position:relative;background:#fff;border-radius:18px;padding:22px 20px 16px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.22)}
+  .dialog h3{font-size:17.5px;margin-bottom:10px}
+  .dialog p{font-size:13.5px;line-height:1.6;color:#6a5f55;margin-bottom:8px}
+  .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  .btn{font-size:14.5px;padding:9px 16px;border-radius:9px;color:#5a5148}
+  .btn.pri{background:#1d1a17;color:#fff;font-weight:600}
+  .home-hint{margin-top:16px;font-size:12.5px;color:#8b8178;display:flex;align-items:center;gap:10px}
+  .icon-tile{width:44px;height:44px;border-radius:12px;background:#f3ece1;border:1px solid #e3d9c9;display:flex;align-items:center;justify-content:center;font-size:19px;color:#8a4a36;font-weight:600}
+  .legend{margin-top:26px;font-size:14px;color:#7b7167;line-height:1.8;border-top:1px dashed #ddd5c7;padding-top:16px}
+  .legend b{color:#3a342d}
+  .pill{display:inline-block;background:#ece7db;border-radius:999px;padding:2px 10px;font-size:13px;color:#5d554c;margin-right:6px}
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>把「变奏」装到手机主屏</h1>
+    <span>Android · Chrome 三步；装好之后断网也能打开，通知才稳</span>
+  </div>
+
+  <div class="row">
+    <!-- ① -->
+    <div class="col">
+      <div class="phone">
+        <div class="screen">
+          <div class="chrome-top">
+            <div class="omni">s0npft-ip-202-192-80-47.tunnelmole.net</div>
+            <div class="kebab">⋮</div>
+          </div>
+          <div class="app-shot"><img src="../screenshots/phone-1-online.png" alt="变奏首页"></div>
+          <div class="mark" style="right:6px;top:14px;width:42px;height:42px"></div>
+        </div>
+      </div>
+      <div class="caption"><b>① 用 Chrome 打开地址，点右上角三个点</b>
+        电脑上 <em>node tools/phone.mjs</em> 给出的 https 地址，手机 Chrome 直接打开（扫二维码也行）。页面第一次会缓存好 App Shell。</div>
+    </div>
+
+    <!-- ② -->
+    <div class="col">
+      <div class="phone">
+        <div class="screen">
+          <div class="chrome-top">
+            <div class="omni">s0npft-ip-202-192-80-47.tunnelmole.net</div>
+            <div class="kebab">⋮</div>
+          </div>
+          <div class="menu-wrap">
+            <div class="bg"><img src="../screenshots/phone-1-online.png" alt=""></div>
+            <div class="dim"></div>
+            <div class="menu-sheet">
+              <div class="mi"><span class="ic">＋</span><span class="t">新建标签页</span></div>
+              <div class="mi"><span class="ic">↺</span><span class="t">重新加载</span></div>
+              <div class="sep"></div>
+              <div class="mi hl"><span class="ic">⊞</span><span class="t">添加到主屏幕</span></div>
+              <div class="mi"><span class="ic">⤓</span><span class="t">下载</span></div>
+              <div class="mi"><span class="ic">★</span><span class="t">加书签</span></div>
+              <div class="sep"></div>
+              <div class="mi"><span class="ic">⚙</span><span class="t">设置</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="caption"><b>② 菜单里选「添加到主屏幕」</b>
+        新版 Chrome 这一项可能写作 <em>安装应用</em> 或 <em>添加到主屏幕</em>，位置都在这个菜单里，图标是一个小方框。</div>
+    </div>
+
+    <!-- ③ -->
+    <div class="col">
+      <div class="phone">
+        <div class="screen">
+          <div class="chrome-top">
+            <div class="omni">s0npft-ip-202-192-80-47.tunnelmole.net</div>
+            <div class="kebab">⋮</div>
+          </div>
+          <div class="dialog-wrap">
+            <div class="bg"><img src="../screenshots/phone-1-online.png" alt=""></div>
+            <div class="dim"></div>
+            <div class="dialog">
+              <h3>安装「变奏」？</h3>
+              <p>添加到主屏幕后，它会像 App 一样全屏打开，断网也能用。</p>
+              <div class="home-hint"><div class="icon-tile">变</div><span>桌面会出现一个「变奏」图标</span></div>
+              <div class="btns">
+                <div class="btn">取消</div>
+                <div class="btn pri">安装</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="caption"><b>③ 点「安装」，桌面多一个「变奏」</b>
+        之后从桌面图标进入，才是独立窗口 + 可离线 + 能收稳定通知；直接从 Chrome 标签页开，通知会被系统降级。</div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span class="pill">iPhone</span> 只能用 <b>Safari</b> 打开 → 底部「分享」→ <b>添加到主屏幕</b>；用微信/QQ 内置浏览器打开的一律装不了。<br>
+    <span class="pill">前提</span> 必须是 <b>https</b> 地址（<b>node tools/phone.mjs</b> 给的隧道地址满足）；局域网 http 能打开页面，但装不成能离线的 App。
+  </div>
+</body>
+</html>

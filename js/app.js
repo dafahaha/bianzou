@@ -4,6 +4,9 @@
 (function () {
   'use strict';
 
+  /* 这层壳是不是挂在 GitHub Pages 上（手机上的永久入口就是它） */
+  const ON_PAGES = /(^|\.)github\.io$/i.test(location.hostname);
+
   function boot() {
     Store.load();
 
@@ -66,7 +69,40 @@
 
     /* 本地一改就顺手推一次 */
     Store.sub(() => { if (window.Sync) Sync.schedule(); });
-    if (window.Sync) Sync.start();
+
+    /* 扫码进来（?join=1）：这是台新设备，直接把同步打开、地址填成本机来源，
+       省掉「设置 → 同步 → 开」。已经有数据/本来就开着的设备不动。
+       但如果是从那层永久外壳（github.io）进来的，本机来源不是电脑，别填错。 */
+    try {
+      const q = new URLSearchParams(location.search);
+      if (q.get('join') === '1' && !Store.setting('syncOn') && !ON_PAGES) {
+        Store.set('syncOn', true);
+        Store.set('syncUrl', location.origin);
+        if (window.UI && UI.toast) UI.toast('已连上电脑那份 · 正在取回来');
+      }
+    } catch (e) {}
+
+    /* 从那层永久外壳打开时，先问一句「电脑现在在哪」：
+       线上 tunnel.json 里写着当前隧道地址，隧道换了域名也能自己跟上。 */
+    async function findHost() {
+      if (!ON_PAGES) return false;
+      try {
+        const r = await fetch('tunnel.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!r.ok) return false;
+        const j = await r.json();
+        const u = String((j && j.url) || '').trim().replace(/\/+$/, '');
+        if (!u) return false;
+        const cur = String(Store.setting('syncUrl') || '').trim().replace(/\/+$/, '');
+        if (cur === u && Store.setting('syncOn')) return false;
+        const moved = !!cur && cur !== u;
+        Store.set('syncUrl', u);
+        if (!Store.setting('syncOn')) Store.set('syncOn', true);
+        if (moved) UI.toast('电脑换了地址 · 已自己跟上');
+        return true;
+      } catch (e) { return false; }
+    }
+
+    findHost().then(() => { if (window.Sync) Sync.start(); });
 
     /* 跨过零点自动翻页 */
     let lastDay = D.today();
@@ -106,6 +142,28 @@
     window.addEventListener('online', () => {
       UI.toast('回来了 · 正在同步');
       if (window.Sync) Sync.once();
+    });
+
+    /* 装到桌面：浏览器允许时，设置里会多一行「安装」，点一下就成一个没有地址栏的独立应用 */
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      window.__bzPrompt = e;
+      window.__bzCanInstall = true;
+      try { UI.renderAll(); } catch (err) {}
+      UI.toast('可以装到桌面了', '装', () => window.__bzInstall && window.__bzInstall());
+    });
+    window.__bzInstall = () => {
+      const p = window.__bzPrompt;
+      if (!p) return false;
+      try { p.prompt(); } catch (err) { return false; }
+      window.__bzPrompt = null;
+      window.__bzCanInstall = false;
+      return true;
+    };
+    window.addEventListener('appinstalled', () => {
+      window.__bzCanInstall = false;
+      window.__bzPrompt = null;
+      UI.toast('装好了 · 以后从桌面图标进就是独立窗口');
     });
 
     /* 首次进入：不弹泡，第一屏就写着怎么用（空状态里的四条示例） */

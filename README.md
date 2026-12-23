@@ -274,26 +274,284 @@ curl http://localhost:5173/api/info
 
 它会把 VMware / Hyper-V / WSL 那类虚拟网卡排掉，优先给 Wi-Fi 那张，`phone` 就是该在手机上打开的地址。应用里「设置 → 数据 → 这台设备的地址 → 复制」也能直接拿走。
 
-### 放到云上（手机在外面也能同步）
-
-家里电脑只在自己 WiFi 内可达。想在外面也同步，把整个文件夹扔到任何能跑 Node 的地方即可，`Dockerfile` 已经写好：
+### 装成电脑桌面应用（推荐，一条命令）
 
 ```bash
-docker build -t bianzou .
-docker run -d -p 8080:8080 -e DEEPSEEK_KEY=sk-xxx -v bianzou-data:/app/data bianzou
+node tools/desktop.mjs            # 装：桌面 + 开始菜单各一个「变奏」
+node tools/desktop.mjs --startup  # 顺带开机自启（登录后服务静默起来）
+node tools/desktop.mjs --remove   # 不想要了，收回快捷方式（数据不动）
 ```
 
-- 数据卷 `-v ...:/app/data` 一定要挂，`data/sync.json` 就在里面
-- 挂到域名上就有 HTTPS，手机可以正式「添加到主屏幕」，离线与通知都正常
-- 想要 https 又不想买服务器：Cloudflare Tunnel 把本机 5173 映射出去即可（免费）
+装完桌面会有两个图标：
 
-### 手机装成 App（重要）
+| 图标 | 双击之后 |
+| --- | --- |
+| **变奏** | 静默确认服务在跑（不在就后台拉起，不弹黑框）→ 已经有「变奏」窗口就还原并切到前台，没有才开一个新窗口 |
+| **变奏 · 手机** | 起隧道、终端出二维码，手机扫一下装到主屏（见下一节） |
 
-浏览器的安全策略要求 **HTTPS** 才允许 Service Worker，也就是「装到主屏 + 离线可用 + 稳定通知」都依赖它。
+启动器现在长这样（2026-12-23 重做）：
 
-**最省事的办法：直接用已经上线的那个地址** —— <https://dafahaha.github.io/bianzou/>，手机 Chrome 打开 → 菜单 → 添加到主屏幕。它已经是 HTTPS，装完断网也能开（App Shell 预缓存）。
+```
+快捷方式 → wscript tools\launch.vbs （隐藏窗口）
+        → powershell -File tools\open.ps1 -Root E:\变奏工具
+              1. fetch /api/info 探测服务；没在跑就 Start-Process node ensure-server.mjs（隐藏）
+              2. EnumWindows 找 Edge/Chrome 顶层的、标题含「变奏」的窗口
+                 找到 → IsIconic 就 SW_RESTORE，再 ShowWindow + SetForegroundWindow
+                 没找到 → Edge 已在跑就 --new-window，没跑就 --app=URL（无地址栏）
+              3. 每一步都追加一行到 tools\launch.log
+```
 
-想在局域网的 http 地址上也拿到离线能力，只能走 `chrome://flags/#unsafely-treat-insecure-origin-as-secure`（每台设备要设一次，重置浏览器会丢）。
+**踩过的两个坑（都已修，写在这里避免重犯）**
+
+1. **双击闪一个黑框就没了**：旧版 VBS 用 `sh.Exec("cmd /c where node")` 探 Node 路径，`Exec` 一定会创建控制台，所以必然闪一下黑框。现在 VBS 里一个 `Exec` 都没有。
+2. **双击「什么都没发生」**：旧版用 `sh.AppActivate("变奏")` 做去重。`AppActivate` 是**按标题前缀模糊匹配**，只要桌面上有任何一个标题以「变奏」开头的窗口（上次遗留的、最小化的、甚至只是一个变奏标签页），它就返回成功，脚本当场退出，于是既不新建也不置顶——看起来就是"没反应"。现在改成枚举窗口句柄 + 精确判断进程名（只认 `msedge`/`chrome`），命中就还原并置顶。
+
+出问题看一行命令就知道停在哪步：
+
+```powershell
+Get-Content E:\变奏工具\tools\launch.log -Encoding UTF8 -Tail 20
+```
+
+`launch.log` 正常是这四行：`--- 双击启动 ---` → `服务已在跑` / `服务没在跑，拉起：<node>` → `服务已就绪` → `已有窗口，切过去：…` 或 `浏览器已在运行 → --new-window：…`。
+
+> `.vbs` 必须 UTF-16LE + BOM、`.ps1` 必须 UTF-8 **带 BOM** 写盘：Windows 上 `wscript` 按 ANSI 读 `.vbs`，`powershell.exe`（5.1）按 ANSI 读无 BOM 的 `.ps1`。中文注释会直接变成语法错误，加 BOM 才能过。改完这两个文件记得重新确认 BOM。
+
+**一个 Edge 的坑，先说清楚**：`msedge --app=URL` 只在 Edge 没有常驻进程时才给出「无地址栏的应用窗口」；Edge 只要已经开着（你平时总开着），这个参数会被吞掉，URL 变成现有窗口里的一个标签页。所以真正的「桌面应用」走安装：
+
+> 打开 `http://localhost:5173` → 地址栏右侧的「应用可用」图标（或右上 `…` → 应用 → 将此站点安装为应用）→ 勾上「创建桌面快捷方式」→ 安装。
+>
+> 装完是一个**独立窗口**：没有地址栏、任务栏有自己图标、可以固定到任务栏、离线也能开，而且**用的是同一个 Edge 配置，数据完全不用迁移**。
+
+应用里也已经接了这条路：浏览器允许安装时，右下角会弹一条「可以装到桌面 · 装」，设置 → 数据里也有一行「装到桌面」。
+
+为什么不是 Electron / Tauri：那两条路要装构建链、产物 80–150MB、每次改东西都要重新打包；这里的窗口启动 1–2 秒，改完刷新即生效。
+
+### 手机装成 App：一条命令
+
+```bash
+node tools/phone.mjs
+```
+
+它把这件事做完：找一个**受信任的 https 隧道**（没有 cloudflared 就按平台自动下载便携版到 `tools/bin/`）→ 没在跑就把 `server.mjs` 起在 `:5173` → 建隧道 → 抓到公网域名 → 终端打**大字地址 + 二维码**（纯 JS 画的点阵，不引依赖）→ 把地址回填给 `/api/info` 和 `data/phone.json`，手机「设置 → 同步 → 地址」一键就填上。`Ctrl+C` 收尾：地址撤回、`data/phone.json` 删掉、隧道和本地服务一起收干净。
+
+为什么要 https：Android Chrome 只在**受信任的 https** 下才注册 Service Worker —— 也就是「装到主屏 + 断网能开 + 通知稳定」三件事全靠它。局域网 http 能打开页面，但 SW 不注册，离线拿不到。自签证书走不通（Chrome for Android 直接判不受信任，SW 照样被拒），所以这里用的是有真证书的隧道，且**前端和 `/api` 同一个域名**，不会撞混合内容拦截。
+
+真跑一次的输出（2026-12-22，本机）：
+
+```
+  变奏 · 手机部署
+
+  起本地服务 :5173 …
+  起 Cloudflare 快速隧道（零注册、真证书）…
+  Cloudflare 回了 429：这条出口 IP 建隧道太频繁，它这会儿不给新地址。
+  起 npm 隧道：tunnelmole（免注册、真证书、不插提示页；首次会用 npx 拉一个小包） …
+
+  ┌────────────────────────────────────────────────────┐
+  │   手机打开这个（https，能装 App、能离线）          │
+  │                                                    │
+  │   https://a5txbe-ip-202-192-80-47.tunnelmole.net   │
+  │                                                    │
+  │   同一 WiFi 或 4G 都行                             │
+  └────────────────────────────────────────────────────┘
+
+  █▀▀▀▀▀█  ▄▄▀▀▀█  ▀▄ █ █▀▀▀▀▀█      ← 这个方块是二维码，手机扫
+  …（略）
+
+  装到手机主屏（Android Chrome）：
+    1. 用 Chrome 打开上面的地址
+    2. 右上角 ⋮ → 添加到主屏幕 / 安装应用
+    3. 点「安装」→ 桌面多一个「变奏」图标，之后断网也能打开
+    iPhone：Safari 打开 → 分享 → 添加到主屏幕（iOS 只认 Safari）
+
+  （走的是 tunnelmole：Cloudflare 快速隧道这次没给地址。能力一样，证书也是真的。）
+  ✓ 隧道已通，https://a5txbe-ip-202-192-80-47.tunnelmole.net/api/info 可访问
+  二维码也存了一份：screenshots/phone-qr.png
+
+  Ctrl+C 收尾（隧道和地址会一起清掉）
+```
+
+地址一变，`data/phone.json` 和 `/api/info` 的 `phone` 字段跟着变，所以手机端不用手抄：
+
+```bash
+curl http://localhost:5173/api/info
+# {"port":5173,"ips":["172.29.149.82"],
+#  "phone":"https://a5txbe-ip-202-192-80-47.tunnelmole.net",
+#  "lan":"http://172.29.149.82:5173",
+#  "tunnel":"https://a5txbe-ip-202-192-80-47.tunnelmole.net","mode":"tunnel",...}
+```
+
+#### 装到主屏：三步
+
+![装到手机主屏三步](screenshots/phone-3-install.png)
+
+1. **Chrome 打开上面那个 https 地址**（扫终端二维码也行），首访会自动把 App Shell 缓存下来
+2. **右上角 ⋮ → 「添加到主屏幕」**（新版 Chrome 写作「安装应用」）
+3. **点「安装」**，桌面多一个「变奏」图标 —— 从这里进才是独立窗口、能离线、通知才稳
+
+iPhone 只能 Safari 打开 → 底部「分享」→「添加到主屏幕」；微信/QQ 内置浏览器打开的装不了。
+
+装完之后的样子（真机视口 412×920，headless Edge 从那个 https 域名截的）：
+
+| 在线打开 | 断网后重开 |
+| --- | --- |
+| ![在线](screenshots/phone-1-online.png) | ![离线](screenshots/phone-2-offline.png) |
+
+#### 常用参数
+
+```bash
+node tools/phone.mjs                # 默认：隧道（推荐）
+node tools/phone.mjs --lan          # 不做隧道，只给局域网 http 地址（能用，不能离线）
+node tools/phone.mjs --port 5174    # 换端口
+node tools/phone.mjs --no-server    # 服务我自己起着，别重复起
+node tools/phone.mjs --no-qr        # 终端太窄，不画二维码
+node tools/phone.mjs --url https://xxx   # 隧道已经开好了，只做宣告
+node tools/phone.mjs --provider cf          # 只试 Cloudflare 快速隧道
+node tools/phone.mjs --provider tunnelmole  # 只试 tunnelmole
+node tools/phone.mjs --provider ssh         # 只试 localhost.run
+```
+
+`--lan` 会在终端明确写出「这样能用但不能离线」，并说明要离线就去掉这个参数。隧道模式会按 Cloudflare → tunnelmole → localhost.run 的顺序试；**接受一家隧道之前必须过一道校验**：`/api/info` 要回出带 `"port":` 的 JSON，首页 HTML 要含 `<title>变奏</title>`。这条是为了排除「页面能打开、但被服务商插了提示页」的服务 —— 那种首页装不了 PWA。
+
+#### 四条路线：按「地址要不要固定」选
+
+已经上线的 <https://dafahaha.github.io/bianzou/> 也能加主屏、能离线，但它连不到你电脑上的 `/api/sync`（静态托管，没有服务端），所以「手机和电脑互通」还是要走下面任一条。
+
+| 路线 | 前置条件 | 地址 | 费用 | 适合 |
+| --- | --- | --- | --- | --- |
+| **A. Cloudflare 快速隧道**（主推，`phone.mjs` 默认第一条） | 无。首次运行自动下载 `cloudflared` 便携版（约 56 MB）；下载失败会按平台给一条安装命令 | 每次重开都换（`https://随机.trycloudflare.com`） | 0 | 就想今天先在手机上用起来 |
+| **B. Cloudflare 命名隧道** | 一个**已托管在 Cloudflare** 的域名；`cloudflared tunnel login` 授权一次 | 固定（你自己的子域名） | 0（域名钱另算） | 加主屏后不想每次改地址 |
+| **C. Tailscale Funnel** | Tailscale 账号，且管理台里已启用 **HTTPS 证书** 和该节点的 **Funnel** 属性 | 固定（`https://机器名.tailnet.ts.net`） | 0（个人版） | 已经用 Tailscale，不想再挂域名 |
+| **D. Docker 到云主机 + 自定义域名** | 一台 VPS、一个解析到它的域名、80/443 可入 | 固定（你的域名） | VPS + 域名 | 电脑经常关，希望它一直在 |
+
+> 四条都是**同源**：网页和 `/api/sync` 走同一个 https 域名。别把前端放 GitHub Pages、`/api` 指回 `http://192.168.x.x:5173` —— 浏览器会按混合内容直接掐掉。
+
+**A. Cloudflare 快速隧道**（就是默认那条；本机 IP 被限流时可以只重试它）
+
+```bash
+node tools/phone.mjs --provider cf
+# 等价的裸命令，手动排查时用：
+tools\bin\cloudflared.exe tunnel --url http://127.0.0.1:5173
+```
+
+**B. Cloudflare 命名隧道**
+
+前置：域名已在 Cloudflare 托管；`cloudflared` 已在 PATH（`winget install --id Cloudflare.cloudflared`）。
+
+```bash
+cloudflared tunnel login                      # 浏览器里选一次域名，凭证落到 %USERPROFILE%\.cloudflared\
+cloudflared tunnel create bianzou             # 记下输出的 TUNNEL_ID
+cloudflared tunnel route dns bianzou bianzou.example.com
+```
+
+在 `%USERPROFILE%\.cloudflared\config.yml` 写：
+
+```yaml
+tunnel: <TUNNEL_ID>
+credentials-file: C:\Users\<你的用户名>\.cloudflared\<TUNNEL_ID>.json
+ingress:
+  - hostname: bianzou.example.com
+    service: http://127.0.0.1:5173
+  - service: http_status:404
+```
+
+```bash
+cloudflared tunnel run bianzou          # 前台跑，看到 Registered tunnel connection 即通
+cloudflared service install             # 想开机自启、后台常驻时再执行这条
+node tools/phone.mjs --url https://bianzou.example.com --no-server   # 把固定地址回填给 /api/info
+```
+
+**C. Tailscale Funnel**
+
+前置：装好 Tailscale 并 `tailscale up`；在管理台 DNS 页启用 **HTTPS Certificates**，在 Access Controls 里给这台机器加上 `funnel` 节点属性（例如 `"nodeAttrs": [{"target": ["autogroup:member"], "attr": ["funnel"]}]`）。Funnel 只允许 443 / 8443 / 10000 三个公网端口。
+
+```bash
+tailscale funnel --bg 5173          # 把本机 5173 挂到 https://<机器名>.<tailnet>.ts.net/
+tailscale funnel status             # 确认是 proxy http://127.0.0.1:5173
+node tools/phone.mjs --url https://<机器名>.<tailnet>.ts.net --no-server
+tailscale funnel --bg off 5173      # 不用了收掉
+```
+
+**D. Docker 到云主机 + 自定义域名**
+
+前置：VPS（Linux）、域名 A 记录指向它、安全组放开 80/443。仓库里已有 `Dockerfile`。
+
+```bash
+# 云主机上
+git clone <你的仓库> bianzou && cd bianzou
+docker build -t bianzou .
+docker run -d --name bianzou -p 8080:8080 \
+  -e DEEPSEEK_KEY=sk-xxx -v bianzou-data:/app/data --restart unless-stopped bianzou
+
+# 前面挂一个 Caddy 自动签证书（Caddyfile 两行）
+# bianzou.example.com {
+#   reverse_proxy 127.0.0.1:8080
+# }
+docker run -d --name caddy --network host \
+  -v /etc/caddy/Caddyfile:/etc/caddy/Caddyfile -v caddy-data:/data --restart unless-stopped caddy:2
+```
+
+`-v bianzou-data:/app/data` 必须挂，`data/sync.json` 在里面；换机器只搬这个卷。起来后手机直接开 `https://bianzou.example.com` 加主屏即可，不需要再跑 `phone.mjs`。
+
+#### 常见故障
+
+| 现象 | 原因 | 怎么办 |
+| --- | --- | --- |
+| 手机弹「您的连接不是私密连接 / 证书无效」 | 快速隧道自己给的是真证书；出现警告基本是**热点/公司代理在中间劫持**，或者地址被抄错 | 换网络（手机流量）再试；确认真是本文这个域名。**不要**改用自签证书 —— Android Chrome 判不受信任，SW 照样被拒 |
+| 昨天加的主屏图标今天打不开 | 快速隧道**每次重开都换域名**，旧域名已经死了 | 重新 `node tools/phone.mjs` 拿新地址 → 手机 Chrome 打开新地址 → 删掉旧图标重新「添加到主屏幕」；「设置 → 同步 → 地址」里也换成新的（`/api/info` 已经带上了） |
+| 手机突然连不上，电脑还醒着 | 电脑**睡眠/休眠**后隧道进程被挂起，或免费隧道到点回收 | 电源选项里关掉睡眠：`powercfg /change standby-timeout-ac 0`；隧道断了就重跑命令。要 7×24 就用路线 D |
+| 起服务报 `EADDRINUSE` / 端口占用 | `:5173` 上已经有别的进程 | 用 `netstat -ano` 找到占 `:5173` 的 PID，再 `taskkill /PID <PID> /F`；或 `node tools/phone.mjs --port 5174` |
+| 终端说「这家没给地址」 | 免费隧道抽风 / 出站被墙（QUIC、22 端口、npm 源） | 命令会自动换下一家；全失败会退到局域网地址并说明「能用不能离线」。公司网下优先试 `--provider tunnelmole` |
+| 首页标题是 `Serveo - Warning` / `Caution - you are about to visit…` | 免费隧道给浏览器**插了提示页**，这种装不了 PWA | 实测 serveo、pinggy 都会插页，所以默认链路已经不用它们（只在 `--provider` 点名时才试）。换 tunnelmole 或命名隧道 |
+| Cloudflare 回 `429 quick tunnel provisioning failed` | 出口 IP 建快速隧道太频繁，被限流 | 等一阵再试；或直接用 B/C/D 固定域名路线。`phone.mjs` 会自动往下走，不用管 |
+| 手机打开报 `No matching tunnelmole domain for xxx.tunnelmole.net` | 隧道**客户端进程已经死了**（窗口被关、被任务管理器清掉、电脑休眠），域名在服务端注销了。免费隧道不托管：进程在，域名才在 | 重开一次隧道拿新域名，手机上重新「添加到主屏幕」。判断依据：`Get-CimInstance Win32_Process` 里还有没有 `phone.mjs` |
+| 终端说 `'npx' 不是内部或外部命令` | 从快捷方式/资源管理器双击起来时 PATH 里没有 node（沙箱运行时就是这种） | 已修：`phone.mjs` 会把 `node.exe` 同目录塞进 `PATH`，并优先用绝对路径调 `npx.cmd` |
+
+#### 自检：这套东西真的能用吗
+
+```bash
+node tools/phone.mjs                     # 另开一个窗口跑
+node tools/verify-phone.mjs https://<上一步那个地址>
+```
+
+`verify-phone.mjs` 起一个全新 profile 的 headless Edge（412×920@2x），走 CDP 真点真刷，16 项：首屏、SW 注册、SW 接管、App Shell 六个关键件、断网重开、六条 403 白名单（`/key.txt`、`/data/*`、`/data`、`/.git/config`、`/.env`）、`/api/info` 自报地址一致性、三段 LWW（后写覆盖、旧时间戳被拒、读回最新）。本机对着隧道域名的实测结果（2026-12-23，`sw.js` V=bianzou-v16-6）：
+
+```
+  PASS 首屏能起来（https 打开不白屏） → 变奏|empty
+  PASS Service Worker 注册成功 → ready:activated:true
+  PASS Service Worker 已接管页面 → true
+  PASS 缓存里有完整 App Shell（6 个关键件） → bianzou-v16-6 共 20 个文件
+  PASS 断网后仍能打开（离线可用） → onLine=false 文本「23 周三 辛未日 23 便签 0 今天状态…」
+  PASS 公网访问 /key.txt 被挡（403） → HTTP 403
+  PASS 公网访问 /data/phone.json 被挡（403） → HTTP 403
+  PASS 公网访问 /data/sync.json 被挡（403） → HTTP 403
+  PASS 公网访问 /.git/config 被挡（403） → HTTP 403
+  PASS 公网访问 /.env 被挡（403） → HTTP 403
+  PASS 公网访问 /data 被挡（403） → HTTP 403
+  PASS 服务端 /api/info 自报的对外地址与真实一致 → mode=tunnel tunnel=https://… phone=https://…
+  PASS A 设备写入被收下 → at=1798000510872
+  PASS B 设备后写覆盖（LWW） → at=1798000511872
+  PASS 旧时间戳不覆盖新数据 → 返回 at=1798000511872
+  PASS 隧道读取回来的是最新那份 → 电脑上改的 @at=1798000511872
+
+  16 passed, 0 failed
+```
+
+服务端那边同时能看到（`data/server.log`，公网 IP 是真实的手机侧来源）：
+
+```
+[phone] 对外地址 → https://a5txbe-ip-202-192-80-47.tunnelmole.net
+[sync] POST 202.192.80.47 → 收下 at=1797945634160（1 条，来自 phone）
+[sync] POST 202.192.80.47 → 收下 at=1797945635160（1 条，来自 desktop）
+[sync] POST 202.192.80.47 → 跳过 at=1797945634660（服务端已有更新的 at=1797945635160）
+[sync] GET  202.192.80.47 → at=1797945635160
+```
+
+`Ctrl+C` 收尾也实测过（同一条 cleanup 路径）：`data/phone.json` 被删、`:5173` 释放、隧道与本地服务进程退出，公网地址立刻变成 404。
+
+### 放到云上（Docker，长期方案）
+
+家里电脑只在自己 WiFi 内可达，合盖就断。想让它一直在，把整个文件夹扔到任何能跑 Node 的地方即可，`Dockerfile` 已经写好 —— 命令见上面「手机部署」的路线 D。
+
 
 ---
 
@@ -364,13 +622,18 @@ sw.js                   Service Worker（离线；版本号在文件开头，改
 server.mjs              本地服务 + AI 代理 + /api/sync 同步端点 + /api/info 配对信息
 Dockerfile              放到云主机 / NAS 上跑（key 走环境变量）
 data/sync.json          同步存档（开了同步才会生成）
-tools/test.mjs          逻辑自检（114 项）
-tools/uitest.html       界面端到端自检（80 项，用浏览器打开）
+tools/test.mjs          逻辑自检（144 项）
+tools/uitest.html       界面端到端自检（86 项，用浏览器打开）
 tools/soundtest.html    声音引擎自检（18 项，用浏览器打开）
+tools/corpus-test.mjs   真实语料解析自检（621 条，离线跑）
 tools/shot.html         截图用的演示数据页（?k=now|focus|seal|dayline|shutdown|…）
-tools/cdp.mjs           真浏览器驱动：真点一下、读页面状态、截图（不用装 puppeteer）
+tools/cdp.mjs           真浏览器驱动：真点一下、读页面状态、截图、PWA 可安装性检查（不用装 puppeteer）
 tools/deploy-pages.mjs  一键推到 GitHub Pages（走 Git Data API，不需要 git push）
 tools/make-icons.mjs    生成 PWA 图标
+tools/phone.mjs         手机部署一条命令：找/下载 cloudflared → 起服务 → 建 https 隧道 → 大字地址 + 二维码 → 回填 /api/info
+tools/qr.js             二维码（零依赖：RS 纠错、掩模选优、终端半块字符、自写 zlib 出 PNG）
+tools/verify-phone.mjs  手机部署验收（CDP 16 项：SW/缓存/断网/6 条 403/地址一致性/LWW，带截图）
+docs/phone-install-steps.html  三步安装图的源页（headless Edge 截图成 screenshots/phone-3-install.png）
 docs/research-v16.md    竞品与缺口调研（12 个已盈利产品逐个拆）
 docs/art-v16.md         视觉规范：色值、字阶、印章语义、纸纹参数
 ```
@@ -378,16 +641,23 @@ docs/art-v16.md         视觉规范：色值、字阶、印章语义、纸纹�
 ## 自检
 
 ```bash
-node tools/test.mjs                                   # 逻辑：114 项 → 0 failed
+node tools/test.mjs                                   # 逻辑：144 项 → 0 failed
+node tools/corpus-test.mjs                            # 语料：621 条 → 0 failed
 # 界面：先 node server.mjs，再打开 http://localhost:5173/tools/uitest.html
 ```
 
 命令行也能跑（不用人盯）：
 
 ```bash
-# 界面 80 项：headless 跑完抓输出
-& "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless=new --disable-gpu `
-  --virtual-time-budget=14000 --dump-dom "http://localhost:5173/tools/uitest.html"
+# 界面 86 项：headless 跑完抓输出（带随机 query，绕开 SW 里的旧缓存）
+node tools/cdp.mjs "http://127.0.0.1:5173/tools/uitest.html?cb=$([guid]::NewGuid().ToString('N').Substring(0,6))" `
+  --wait 9000 --eval "document.getElementById('out').textContent"
+
+# PWA 能不能装：让浏览器自己回答（manifest 解析 + getInstallabilityErrors + SW + 图标）
+node tools/cdp.mjs "http://127.0.0.1:5173/index.html" --pwacheck
+
+# 离线 / 403 / LWW 一把过（localhost 属安全上下文，SW 一样能验）
+node tools/verify-phone.mjs http://127.0.0.1:5173
 
 # 声音 18 项：CDP 真点一下（--dump-dom 点不了按钮）
 node tools/cdp.mjs "http://localhost:5173/tools/soundtest.html" --click "#runBtn" --wait 1800 `

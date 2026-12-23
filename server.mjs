@@ -91,6 +91,11 @@ async function handleAI(req, res) {
 const DATA_DIR = join(ROOT, 'data');
 const SYNC_FILE = join(DATA_DIR, 'sync.json');
 
+/* tools/phone.mjs 起隧道后会把它推进来；进程一停就没了，免得手机上填到一个死地址。
+   mode 跟着地址一起来：tunnel（公网 https，能离线）/ lan（局域网 http，能开不能离线） */
+let phoneUrl = '';
+let phoneMode = '';
+
 async function readSync() {
   try {
     const raw = await readFile(SYNC_FILE, 'utf8');
@@ -110,9 +115,13 @@ async function handleSync(req, res) {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(obj));
   };
+  /* 谁来过、写了没写，都留一行日志 —— 手机上同步不上时，这行就是唯一线索 */
+  const who = ((req.headers['x-forwarded-for'] || '') + '').split(',')[0].trim()
+    || (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   try {
     if (req.method === 'GET') {
       const cur = await readSync();
+      console.log('[sync] GET ' + who + ' → at=' + ((cur && cur.at) || 0));
       return send(200, cur ? { at: cur.at, doc: cur.doc } : { at: 0, doc: null });
     }
     if (req.method !== 'POST') return send(405, { error: 'Method Not Allowed' });
@@ -130,10 +139,19 @@ async function handleSync(req, res) {
     if (!doc || !Array.isArray(doc.entries)) return send(400, { error: '文档格式不对' });
 
     const cur = await readSync();
+    /* 新手机第一次同步时手上是空的：别让它把已经有内容的存档清掉。
+       空文档只有在服务端也空（或本来就没存档）时才允许写入。 */
+    const curCount = (cur && cur.doc && Array.isArray(cur.doc.entries)) ? cur.doc.entries.length : 0;
+    if (doc.entries.length === 0 && curCount > 0) {
+      console.log('[sync] POST ' + who + ' → 拒绝空文档覆盖（服务端已有 ' + curCount + ' 条）');
+      return send(200, { at: cur.at, doc: cur.doc, wrote: false, kept: true });
+    }
     if (!cur || at > (Number(cur.at) || 0)) {
       await writeSync({ at, doc, savedAt: new Date().toISOString(), device: body.device || '' });
+      console.log('[sync] POST ' + who + ' → 收下 at=' + at + '（' + doc.entries.length + ' 条，来自 ' + (body.device || '未知设备') + '）');
       return send(200, { at, doc, wrote: true });
     }
+    console.log('[sync] POST ' + who + ' → 跳过 at=' + at + '（服务端已有更新的 at=' + (Number(cur.at) || 0) + '）');
     return send(200, { at: cur.at, doc: cur.doc, wrote: false });
   } catch (e) {
     return send(502, { error: String((e && e.message) || e) });
@@ -173,11 +191,51 @@ function pickLan(ips) {
   return ips.slice().sort((a, b) => score(b) - score(a))[0]?.address;
 }
 
+/* GitHub Pages 那个永久入口是另一个域名（dafahaha.github.io），
+   手机上从那儿开的壳要打到家里这台机器，就得给它留一道 CORS 门。
+   只认这一个来源：别的网站读不到你的记录。 */
+const PAGES_ORIGIN = 'https://dafahaha.github.io';
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
+  const origin = req.headers.origin || '';
+  if (origin === PAGES_ORIGIN) {
+    res.setHeader('Access-Control-Allow-Origin', PAGES_ORIGIN);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Max-Age', '600');
+    if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+  }
+
   if (url.pathname === '/api/sync') {
     await handleSync(req, res);
+    return;
+  }
+
+  /* 隧道地址回填：tools/phone.mjs 拿到公网地址后 POST 过来，/api/info 就有了 */
+  if (url.pathname === '/api/phone') {
+    const send = (code, obj) => {
+      res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(obj));
+    };
+    if (req.method === 'GET') { send(200, { url: phoneUrl, mode: phoneMode }); return; }
+    if (req.method !== 'POST') { send(405, { error: 'Method Not Allowed' }); return; }
+    try {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      const u = typeof body.url === 'string' ? body.url.trim() : '';
+      if (u && !/^https?:\/\/[^\s]+$/i.test(u)) return send(400, { error: '地址得是 http(s) 开头' });
+      const m = body.mode === 'lan' || body.mode === 'tunnel' ? body.mode : (u.startsWith('https') ? 'tunnel' : 'lan');
+      phoneUrl = u.slice(0, 300);
+      phoneMode = phoneUrl ? m : '';
+      console.log('[phone]', phoneUrl ? '对外地址（' + phoneMode + '）→ ' + phoneUrl : '已清掉对外地址');
+      send(200, { ok: true, url: phoneUrl, mode: phoneMode });
+    } catch (e) {
+      send(400, { error: '坏了：' + ((e && e.message) || e) });
+    }
     return;
   }
 
@@ -189,16 +247,22 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  /* 手机该连哪个地址：把本机在局域网里的 IP 直接说出来，不用用户自己查 */
+  /* 手机该连哪个地址：隧道开着就给公网 https，否则给本机局域网 IP */
   if (url.pathname === '/api/info') {
     const nets2 = (await import('node:os')).networkInterfaces();
     const ips = lanIPs(nets2);
     const best = pickLan(ips) || '127.0.0.1';
+    const lan = 'http://' + best + ':' + PORT;
+    const isTunnel = phoneMode === 'tunnel' && !!phoneUrl;
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
       port: PORT,
       ips: ips.map(x => x.address),
-      phone: 'http://' + best + ':' + PORT,
+      phone: phoneUrl || lan,
+      lan,
+      /* tunnel 只在真是公网 https 隧道时才有值；--lan 模式下这里是 null，别让人误以为能离线 */
+      tunnel: isTunnel ? phoneUrl : null,
+      mode: isTunnel ? 'tunnel' : 'lan',
       hasKey: Boolean(await readKey().then(k => k.key)),
       sync: true
     }));

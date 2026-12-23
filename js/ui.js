@@ -412,6 +412,7 @@
         <div class="field-label">${esc(D.cnDate(e.date || D.today()).m)}月${esc(D.cnDate(e.date || D.today()).d)}日 · 移到</div>
         <div class="seg">${blocks}</div>
       </div>
+      ${!srcItem && !e.done ? `<button class="btn btn-line" data-repeat="1" style="margin-bottom:12px">这件事会重复 · 排成变奏</button>` : ''}
       ${isRandom && Store.modOn('almanac') ? `<div class="field"><div class="seg"><button data-flag="almanac">为什么是这一格</button></div></div>` : ''}
       <div class="field">
         <div class="field-label">日期</div>
@@ -472,6 +473,12 @@
         };
       }
       body.onclick = ev => {
+        if (ev.target.closest('[data-repeat]')) {
+          const origin = e;
+          closeSheets();
+          setTimeout(() => openRhythmEditor(null, { title: origin.title, block: origin.block, est: origin.est, fromEntry: origin.id }), 170);
+          return;
+        }
         const st = ev.target.closest('[data-step]');
         if (st) {
           Store.toggleStep(e.id, Number(st.dataset.step));
@@ -715,10 +722,11 @@
     });
   }
 
-  function openRhythmEditor(itemId) {
+  function openRhythmEditor(itemId, preset) {
     const it = itemId ? Store.state.items.find(x => x.id === itemId) : null;
-    const mode = it ? it.mode : 'rhythm';
-    const r = (it && it.rhythm) || { type: 'sequence', seq: [1, 3, 2, 4], interval: 2, cycleLen: 14, offsets: [0, 3, 7, 10], anchor: D.today(), block: 'am' };
+    const pre = preset || {};
+    const mode = it ? it.mode : (pre.mode || 'rhythm');
+    const r = (it && it.rhythm) || { type: 'sequence', seq: [1, 3, 2, 4], interval: 2, cycleLen: 14, offsets: [0, 3, 7, 10], anchor: D.today(), block: pre.block || 'am' };
     const rnd = (it && it.random) || { pool: ['pm', 'eve'], perWeek: 3, method: 'almanac' };
 
     const blockChips = (sel, multi) => Store.BLOCKS.map(b =>
@@ -732,7 +740,7 @@
     const html = `
       <div class="field">
         <div class="field-label">名称</div>
-        <input type="text" id="rTitle" value="${it ? esc(it.title) : ''}" placeholder="比如：背单词" />
+        <input type="text" id="rTitle" value="${it ? esc(it.title) : esc(pre.title || '')}" placeholder="比如：背单词" />
       </div>
 
       <div class="field">
@@ -1008,10 +1016,21 @@
         );
         Store.commit();
       } else {
+        /* 从「这条」进来的：名字、块、预估都带过来，不用重打一遍 */
+        if (pre.est) data.est = pre.est;
         item = Store.addItem(data);
       }
 
       Store.ensureDays(D.today(), 15);
+
+      /* 原来那条一次性的，如果今天这一格已经由规则长出来了，就收掉，免得出现两条一样的 */
+      if (!it && pre.fromEntry) {
+        const origin = Store.state.entries.find(x => x.id === pre.fromEntry);
+        if (origin) {
+          const covered = Store.state.entries.some(x => x.itemId === item.id && x.date === (origin.date || D.today()));
+          if (covered) Store.removeEntry(pre.fromEntry);
+        }
+      }
       const n = countIn(item.id, 15);
 
       closeSheets();
@@ -2170,7 +2189,7 @@
         <div class="row-act">看</div>
       </div>` : ''}
       <div class="row" data-act="rhythm">
-        <div class="row-label"><b>节奏库</b><span>${Store.items().filter(i => i.mode !== 'once').length} 条在跑</span></div>
+        <div class="row-label"><b>会重复的事（节奏库）</b><span>${Store.items().filter(i => i.mode !== 'once').length} 条在跑 · 变奏 / 每周几次 / 周末</span></div>
         <div class="row-act">›</div>
       </div>
       ${Store.modOn('almanac') ? `<div class="row">
@@ -2193,6 +2212,10 @@
       </div>` : ''}
 
       <div class="sec-title">数据</div>
+      ${window.__bzCanInstall ? `<div class="row">
+        <div class="row-label"><b>装到桌面</b><span>变成一个独立窗口：没有地址栏，任务栏有自己图标</span></div>
+        <div class="row-act c" data-act="install">安装</div>
+      </div>` : ''}
       <div class="row" data-act="export">
         <div class="row-label"><b>导出备份</b><span>存成一个文件，换设备也不丢</span></div>
         <div class="row-act">导出</div>
@@ -2270,6 +2293,11 @@
       if (a === 'search') { openSearch(''); return; }
       if (a === 'templates') { openTemplates(); return; }
       if (a === 'exfmt') { openExport(); return; }
+      if (a === 'install') {
+        if (window.__bzInstall && window.__bzInstall()) return;
+        toast('浏览器没给安装框 · 用 Edge 右上「…」→ 应用 → 安装此站点');
+        return;
+      }
       if (a === 'copy-url') {
         fallbackCopy(location.origin, () => toast('地址复制好了 · 手机连同一个 WiFi 就能开'));
         return;

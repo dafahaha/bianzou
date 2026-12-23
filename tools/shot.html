@@ -158,6 +158,13 @@ f.onload = () => {
       setTimeout(() => { f.contentDocument.querySelector('#fxMore').click(); }, 200);
     }, 160);
   }
+  if (k === 'repeat') {
+    const one = put('喝水 每天八杯', today, 'am', 30);
+    setTimeout(() => { U.openAction(one.id); park(); }, 160);
+  }
+  if (k === 'rhythmnew') {
+    setTimeout(() => { U.openRhythmEditor(null, { title: '背单词', block: 'dawn', est: 30 }); park(); }, 160);
+  }
 };
 </script>
 </body></html>

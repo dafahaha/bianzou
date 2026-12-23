@@ -6,6 +6,18 @@
 (function (global) {
   'use strict';
 
+  /* AI 走的是家里那台电脑的 /api/ai（key 在那边）。
+     手机上如果是从 GitHub Pages 那层壳进来的，本机来源不是电脑，
+     所以要按同步地址去拼；在同一台机器上时两者是一样的。 */
+  function apiBase() {
+    try {
+      const s = (global.Store && Store.state && Store.state.settings) || {};
+      const u = String(s.syncUrl || '').trim().replace(/\/+$/, '');
+      if (u) return u;
+    } catch (e) {}
+    return '';
+  }
+
   const BLOCK_WORDS = {
     dawn: ['早', '起床', '晨', '早饭', '早点', '早饭前', '出门前'],
     am:   ['上午', '开会', '上班', '汇报', '见客户', '上午'],
@@ -110,7 +122,7 @@
         { role: 'user', content: buildPrompt(notes, blocks) }
       ]
     };
-    const res = await fetch('/api/ai', {
+    const res = await fetch(apiBase() + '/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -462,7 +474,7 @@
       body: JSON.stringify({ messages })
     };
     if (ctl) init.signal = ctl.signal;
-    return fetch('/api/ai', init).then(res => {
+    return fetch(apiBase() + '/api/ai', init).then(res => {
       clearTimeout(timer);
       if (!res.ok) throw new Error('server');
       return res.json();
